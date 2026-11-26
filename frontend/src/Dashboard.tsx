@@ -80,12 +80,12 @@ export function Dashboard() {
           </div>
           {admin ? (
             <>
-              <div>
+              <div className="overview-financial">
                 <span>Recebido líquido no período</span>
                 <strong>{money(summary.data.received)}</strong>
                 <small>Recebimentos menos devoluções do período</small>
               </div>
-              <div>
+              <div className="overview-financial">
                 <span>Saldo vencido</span>
                 <strong className="text-warning">
                   {money(summary.data.overdue)}

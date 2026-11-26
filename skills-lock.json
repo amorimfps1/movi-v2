@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "design-profissional": {
+      "source": "elisamarribeiro11-alt/design-profissional-skill",
+      "commit": "f7f1e99c48fc7452488bdb634e4d3811c128ded5",
+      "sourceType": "github",
+      "skillPath": "design-profissional/SKILL.md",
+      "computedHash": "2a9adb2620841d3f1212766d121e69199b4e02248a8f8ebc268ece4fa868863e"
+    }
+  }
+}

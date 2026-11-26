@@ -161,7 +161,7 @@ export function Login({ register = false }: { register?: boolean }) {
           <p className="eyebrow">GESTÃO EM MOVIMENTO</p>
           <h1>
             Alunos, matrículas
-            <br />e leads no mesmo lugar.
+            <br />e leads <em>no mesmo lugar.</em>
           </h1>
           <p>
             Organize os cadastros dos alunos, acompanhe os leads e mantenha as
