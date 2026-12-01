@@ -28,14 +28,17 @@ import {
   Journey,
   Notice,
   Field,
+  FilterSelect,
   SearchableSelect,
+  SectionIndex,
+  TableRegion,
 } from "./ui";
 import { date, money, label } from "./format";
 export function ResourceList({
   spec,
   extraActions,
   beforeList,
-  eyebrow = "ROTINA DA SECRETARIA",
+  eyebrow,
 }: {
   spec: ResourceSpec;
   extraActions?: (row: RecordData) => React.ReactNode;
@@ -62,13 +65,7 @@ export function ResourceList({
   const [searchDraft, setSearchDraft] = useState(search);
   useEffect(() => setSearchDraft(search), [search]);
   function changeQuery(changes: Record<string, string>, resetPage = true) {
-    const next = new URLSearchParams(
-      Object.fromEntries(
-        [...filterKeys, "search", "page"]
-          .filter((key) => urlParams.get(key))
-          .map((key) => [key, urlParams.get(key)!]),
-      ),
-    );
+    const next = new URLSearchParams(urlParams);
     if (resetPage) next.delete("page");
     Object.entries(changes).forEach(([key, value]) => {
       if (value) next.set(key, value);
@@ -78,6 +75,10 @@ export function ResourceList({
   }
   const setPage = (value: number) =>
     changeQuery({ page: String(value) }, false);
+  function clearFilters() {
+    setSearchDraft("");
+    changeQuery(Object.fromEntries([...filterKeys, "search"].map((key) => [key, ""])));
+  }
   const filtered =
     !!search ||
     Object.entries(filters).some(
@@ -114,11 +115,13 @@ export function ResourceList({
   const canExport = ["students/", "charges/", "payments/"].includes(
     spec.endpoint,
   );
+  const hasRowActions = !!extraActions || (!spec.readOnly && (spec.editable !== false || !!spec.archive));
   return (
-    <>
+    <div className="data-workspace">
       <PageTitle
         eyebrow={eyebrow}
         title={spec.title}
+        description={spec.description}
         actions={
           <>
             {canExport && (
@@ -156,18 +159,20 @@ export function ResourceList({
       {notice && <Notice tone="success">{notice}</Notice>}
       <ErrorNotice error={exportError} />
       {beforeList}
-      <section className="sheet">
+      <section className="data-results" aria-label={`Consulta de ${spec.title.toLowerCase()}`}>
         <div className="list-toolbar">
           <form
             className="search-field"
+            role="search"
             onSubmit={(event) => {
               event.preventDefault();
               changeQuery({ search: searchDraft });
             }}
           >
-            <Search size={19} />
+            <Search size={19} aria-hidden="true" />
             <input
               aria-label={`Pesquisar ${spec.title.toLowerCase()}`}
+              type="search"
               placeholder={
                 spec.searchPlaceholder ??
                 `Pesquisar ${spec.title.toLowerCase()}…`
@@ -181,84 +186,47 @@ export function ResourceList({
           </form>
           <div className="list-filters">
             {spec.filters?.map((filter) => (
-              <select
-                aria-label={filter.label}
+              <FilterSelect
                 key={filter.key}
+                label={filter.label}
                 value={filters[filter.key] || ""}
-                onChange={(event) => {
-                  changeQuery({ [filter.key]: event.target.value });
-                }}
+                onChange={(event) => changeQuery({ [filter.key]: event.target.value })}
               >
-                <option value="">{filter.label}: todos</option>
+                <option value="">Todos</option>
                 {filter.options.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
+                  <option key={option.value} value={option.value}>{option.label}</option>
                 ))}
-              </select>
+              </FilterSelect>
             ))}
-            <select
-              aria-label="Ordenação"
-              value={filters.ordering || ""}
-              onChange={(event) => {
-                changeQuery({ ordering: event.target.value });
-              }}
-            >
-              <option value="">Ordenação padrão</option>
-              <option value={spec.endpoint === "students/" ? "name" : "id"}>
-                Ordem crescente
-              </option>
-              <option value={spec.endpoint === "students/" ? "-name" : "-id"}>
-                Ordem decrescente
-              </option>
-            </select>
+            <FilterSelect label="Ordenação" value={filters.ordering || ""} onChange={(event) => changeQuery({ ordering: event.target.value })}>
+              <option value="">Padrão</option>
+              <option value={spec.endpoint === "students/" ? "name" : "id"}>Crescente</option>
+              <option value={spec.endpoint === "students/" ? "-name" : "-id"}>Decrescente</option>
+            </FilterSelect>
             {(filtered || filters.ordering) && (
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setSearchDraft("");
-                  setUrlParams({});
-                }}
-              >
+              <Button variant="ghost" onClick={clearFilters}>
                 Limpar filtros
               </Button>
             )}
           </div>
         </div>
-        {spec.filterFields && (
+        {!!spec.filterFields?.length && (
           <div className="additional-filters">
-            {spec.filterFields.map((field) => (
+            {spec.filterFields.map((field) => field.type === "select" && !field.lookup ? (
+              <FilterSelect key={field.key} label={field.label} value={filters[field.key] || ""}
+                onChange={(event) => changeQuery({ [field.key]: event.target.value })}
+              >
+                <option value="">Todas</option>
+                {field.options?.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </FilterSelect>
+            ) : (
               <Field key={field.key} label={field.label}>
                 {(field.type === "lookup" || field.type === "select") && field.lookup ? (
                   <SearchableSelect value={filters[field.key] || ""} onChange={(value) => changeQuery({ [field.key]: value })}
                     disabled={filterQueries[filterPaths.indexOf(field.lookup)]?.isPending}
                     options={(filterQueries[filterPaths.indexOf(field.lookup)]?.data ?? []).map((row) => ({ value: Number(row.id), label: field.optionLabel?.(row) ?? String(row.name || row.email || `#${row.id}`) }))} />
-                ) : field.type === "select" ? (
-                  <select
-                    value={filters[field.key] || ""}
-                    onChange={(event) => {
-                      changeQuery({ [field.key]: event.target.value });
-                    }}
-                    disabled={
-                      filterQueries[filterPaths.indexOf(field.lookup!)]
-                        ?.isPending
-                    }
-                  >
-                    <option value="">Todas</option>
-                    {(
-                      field.options ??
-                      filterQueries[
-                        filterPaths.indexOf(field.lookup!)
-                      ]?.data?.map((row) => ({
-                        value: Number(row.id),
-                        label: String(row.name || row.email),
-                      }))
-                    )?.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
                 ) : (
                   <input
                     type={field.type || "text"}
@@ -280,6 +248,10 @@ export function ResourceList({
             />
           </div>
         )}
+        <div className="result-status" role="status">
+          {query.data && !query.isError && `${query.data.count} ${query.data.count === 1 ? "registro encontrado" : "registros encontrados"}`}
+          {filters.student && <span>Aluno #{filters.student}</span>}
+        </div>
         {query.isPending ? (
           <Loading />
         ) : query.error ? (
@@ -288,6 +260,7 @@ export function ResourceList({
             <Button variant="secondary" onClick={() => void query.refetch()}>
               Tentar novamente
             </Button>
+            {page > 1 && <Button variant="ghost" onClick={() => setPage(1)}>Voltar à primeira página</Button>}
           </div>
         ) : !query.data?.results.length ? (
           <Empty
@@ -297,14 +270,14 @@ export function ResourceList({
                 : `Nenhum${feminine ? "a" : "o"} ${spec.singular} por aqui`
             }
             description={
-              spec.readOnly
-                ? "Nenhum registro disponível no escopo ou nos filtros selecionados."
-                : filtered
-                  ? "Tente outro termo ou ajuste os filtros."
+              filtered
+                ? "Tente outro termo ou ajuste os filtros."
+                : spec.readOnly
+                  ? "Nenhum registro disponível no escopo do seu perfil."
                   : `Cadastre ${feminine ? "a primeira" : "o primeiro"} ${spec.singular} para iniciar o acompanhamento.`
             }
             action={
-              !spec.readOnly && (
+              filtered ? <Button variant="secondary" onClick={clearFilters}>Limpar consulta</Button> : !spec.readOnly && (
                 <Button onClick={() => setForm("new")}>
                   <Plus size={17} />
                   Adicionar {spec.singular}
@@ -314,7 +287,8 @@ export function ResourceList({
           />
         ) : (
           <>
-            <div className="table-scroll">
+            {spec.columns.length > 3 && <p className="table-direction">Deslize a tabela para consultar as demais colunas.</p>}
+            <TableRegion label={`Resultados de ${spec.title.toLowerCase()}`}>
               <table>
                 <thead>
                   <tr>
@@ -323,9 +297,9 @@ export function ResourceList({
                         {column.label}
                       </th>
                     ))}
-                    <th scope="col">
+                    {hasRowActions && <th scope="col">
                       <span className="sr-only">Ações</span>
-                    </th>
+                    </th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -348,7 +322,7 @@ export function ResourceList({
                           )}
                         </td>
                       ))}
-                      <td>
+                      {hasRowActions && <td>
                         <div className="row-actions">
                           {extraActions?.(row)}
                           {!spec.readOnly && spec.editable !== false && (
@@ -374,12 +348,12 @@ export function ResourceList({
                               </Button>
                             )}
                         </div>
-                      </td>
+                      </td>}
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableRegion>
             <Pagination
               page={page}
               count={query.data.count}
@@ -423,7 +397,7 @@ export function ResourceList({
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 export function StudentDetail() {
@@ -440,11 +414,15 @@ function StudentRecord({ id }: { id: string }) {
   const [enrolling, setEnrolling] = useState(false);
   const [success, setSuccess] = useState("");
   if (student.isPending) return <Loading />;
-  if (student.error) return <ErrorNotice error={student.error} />;
+  if (student.error) return <>
+    <Link className="back-link" to="/alunos"><ChevronLeft size={16} />Todos os alunos</Link>
+    <ErrorNotice error={student.error} />
+    <Button variant="secondary" onClick={() => void student.refetch()}>Tentar carregar aluno novamente</Button>
+  </>;
   if (!student.data) return null;
   const value = student.data;
   return (
-    <>
+    <div className="record-page">
       <Link className="back-link" to="/alunos">
         <ChevronLeft size={16} />
         Todos os alunos
@@ -452,11 +430,7 @@ function StudentRecord({ id }: { id: string }) {
       <PageTitle
         eyebrow={`CADASTRO · #${value.id}`}
         title={value.name}
-        description={
-          value.archived
-            ? "Cadastro arquivado · histórico preservado"
-            : "Cadastro do aluno e matrículas vinculadas."
-        }
+        status={<Badge value={value.archived ? "cancelled" : "regular"}>{value.archived ? "Arquivado" : "Em acompanhamento"}</Badge>}
         actions={
           <>
             <Button variant="secondary" onClick={() => setEditing(true)}>
@@ -475,13 +449,12 @@ function StudentRecord({ id }: { id: string }) {
       />
       {success && <Notice tone="success">{success}</Notice>}
       <Journey step={enrollments.data?.count ? 2 : 1} />
-      <div className="detail-grid">
-        <section className="sheet participant-details">
+      <div className="record-layout">
+        <SectionIndex sections={[["cadastro", "Cadastro"], ["matriculas", "Matrículas e participação"]]} />
+        <div className="record-content">
+        <section className="record-section" id="cadastro" tabIndex={-1}>
           <div className="section-heading">
             <h2>Sobre o aluno</h2>
-            <Badge value={value.archived ? "cancelled" : "regular"}>
-              {value.archived ? "Arquivado" : "Em acompanhamento"}
-            </Badge>
           </div>
           <dl className="details-list">
             <div>
@@ -512,15 +485,9 @@ function StudentRecord({ id }: { id: string }) {
             </div>
           </dl>
         </section>
-        <section className="sheet" aria-label="Matrículas e participação">
+        <section className="record-section" id="matriculas" tabIndex={-1} aria-labelledby="student-enrollments-title">
           <div className="section-heading">
-            <div>
-              <p className="eyebrow">PRÓXIMO PASSO</p>
-              <h2>Matrículas e participação</h2>
-            </div>
-            <span className="count-label">
-              {enrollments.data?.count ?? "—"}
-            </span>
+            <h2 id="student-enrollments-title">Matrículas e participação</h2>
           </div>
           {enrollments.isPending ? (
             <Loading />
@@ -569,9 +536,8 @@ function StudentRecord({ id }: { id: string }) {
                     <strong>{money(enrollment.amount)}</strong>
                   </div>
                   <div>
-                    <Badge
-                      value={enrollment.eligibility?.status || "pending"}
-                    />
+                    <small>Participação</small>
+                    <Badge value={enrollment.eligibility?.status || "pending"} />
                     <ArrowUpRight size={19} />
                   </div>
                 </Link>
@@ -589,6 +555,7 @@ function StudentRecord({ id }: { id: string }) {
               />
             )}
         </section>
+        </div>
       </div>
       {editing && (
         <RecordForm
@@ -614,6 +581,6 @@ function StudentRecord({ id }: { id: string }) {
           }
         />
       )}
-    </>
+    </div>
   );
 }

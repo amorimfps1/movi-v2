@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { optionsFor, post } from './api';
 import { useApi } from './query';
 import { money, date, today } from './format';
-import { Badge, Button, Empty, ErrorNotice, Field, Loading, Modal, Notice, PageTitle, Pagination } from './ui';
+import { Badge, Button, Empty, ErrorNotice, Field, FilterSelect, Loading, Modal, Notice, PageTitle, Pagination, TableRegion } from './ui';
 import type { Page } from './types';
 import type { ResourceSpec } from './schema';
 import { studentSpec } from './schema';
@@ -16,7 +16,7 @@ type Product = { code: string; name: string; price: string; months: number; max_
 type Quote = { total: string; base_price: string; discount_percent: number; reason: string; benefit_snapshot?: { discount?: string; after_resident?: string } };
 type Charge = { id: number; number: number; amount: string; due_date: string; status: string; payment: EcoPayment | null; payments: EcoPayment[] };
 type Order = { id: number; person: number; person_name: string; product_name: string; total: string; billing_mode: string; installments: number; discount_percent: number; benefit_snapshot?: { benefit?: number; discount?: string; after_resident?: string }; starts_on: string | null; ends_on: string | null; coverage_status: string; cancelled_at?: string | null; cancelled_by?: number; cancellation_reason?: string; cancellation_mode?: string; charges: Charge[] };
-const coverage: Record<string, string> = { awaiting_payment: 'Aguardando pagamento', active: 'Plano vigente', expired: 'Plano encerrado', paid_use: 'Avulso pago', cancelled: 'Contrata??o cancelada' };
+const coverage: Record<string, string> = { awaiting_payment: 'Aguardando pagamento', active: 'Plano vigente', expired: 'Plano encerrado', paid_use: 'Avulso pago', cancelled: 'Contratação cancelada' };
 
 export const personSpec: ResourceSpec = {
   ...studentSpec, title: 'Pessoas', singular: 'pessoa', slug: 'pessoas', endpoint: 'people/',
@@ -65,61 +65,85 @@ export function EcoWork() {
   const [financialAction, setFinancialAction] = useState<{ action: 'cancel' | 'void' | 'refund'; order: Order; payment?: EcoPayment }>();
   const [creating, setCreating] = useState(false);
   const [payment, setPayment] = useState<{ charge: Charge; order: Order }>();
+  const [success, setSuccess] = useState('');
+  const filtered = [...params.keys()].some(key => key !== 'page');
   const query = useApi<Page<Order>>(`ecowork/orders/?${params}`);
-  return <>
-    <PageTitle eyebrow="ECOWORK" title="Planos e recebimentos" description="Consulte a cobertura e confira cada pagamento antes de registrar." actions={<Button onClick={() => setCreating(true)}>Contratar plano ou avulso</Button>} />
+  return <div className="ecowork-workspace">
+    <PageTitle title="Planos e recebimentos" description="Consulte a vigência dos planos, as parcelas e o histórico de pagamentos do EcoWork." actions={<Button onClick={() => setCreating(true)}>Contratar plano ou avulso</Button>} />
     <nav className="ecowork-links" aria-label="Cadastros EcoWork">
       <Link to="/pessoas">Pessoas</Link><Link to="/condominios">Condomínios</Link><Link to="/associacoes">Associações</Link><Link to="/residencias">Residências</Link>
     </nav>
     {params.get('person') && <Notice>Consulta da pessoa #{params.get('person')}. <Link to={`/pessoas/${params.get('person')}`}>Abrir cadastro e saldo total</Link></Notice>}
+    {success && <Notice tone="success">{success}</Notice>}
+    <section className="ecowork-query" aria-label="Filtros de contratações">
     <div className="ecowork-fields ecowork-filters">
       <Field label="Buscar por pessoa ou produto"><input type="search" placeholder="Nome do frequentador" value={params.get('search') || ''} onChange={e => change('search', e.target.value)} /></Field>
-      <Field label="Cobertura"><select value={params.get('coverage') || ''} onChange={e => change('coverage', e.target.value)}><option value="">Todas</option>{Object.entries(coverage).map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></Field>
-      <Field label="Situação da parcela"><select value={params.get('status') || ''} onChange={e => change('status', e.target.value)}><option value="">Todas</option><option value="paid">Paga</option><option value="open">A vencer</option><option value="overdue">Vencida</option><option value="cancelled">Cancelada</option></select></Field>
+      <FilterSelect label="Cobertura" value={params.get('coverage') || ''} onChange={e => change('coverage', e.target.value)}>
+        <option value="">Todas</option>
+        {Object.entries(coverage).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+      </FilterSelect>
+      <FilterSelect label="Situação da parcela" value={params.get('status') || ''} onChange={e => change('status', e.target.value)}>
+        <option value="">Todas</option>
+        <option value="paid">Paga</option>
+        <option value="open">A vencer</option>
+        <option value="overdue">Vencida</option>
+        <option value="cancelled">Cancelada</option>
+      </FilterSelect>
       <Field label="Vencimento a partir de"><input type="date" value={params.get('due_from') || ''} onChange={e => change('due_from', e.target.value)} /></Field>
       <Field label="Vencimento até"><input type="date" value={params.get('due_to') || ''} onChange={e => change('due_to', e.target.value)} /></Field>
     </div>
-    <p>Os filtros de parcela e vencimento encontram contratações com ao menos uma parcela correspondente. Todas as parcelas do contrato permanecem visíveis.</p>
-    {[...params.keys()].some(key => key !== 'page') && <Button variant="secondary" onClick={() => setUrlParams({})}>Limpar filtros</Button>}
+    <details className="report-method"><summary>Como os filtros de parcelas funcionam</summary><p>Uma parcela correspondente inclui a contratação nos resultados. O contrato continua mostrando todas as suas parcelas.</p></details>
+    {filtered && <Button variant="ghost" onClick={() => setUrlParams({})}>Limpar filtros</Button>}
+    </section>
     <ErrorNotice error={query.error} />
     {query.isError && <Button variant="secondary" onClick={() => void query.refetch()}>Tentar novamente</Button>}
     {query.isError && page > 1 && <Button variant="secondary" onClick={() => setPage(1)}>Voltar à primeira página</Button>}
     {query.isPending && <Loading />}
-    {query.data && !query.data.results.length && <Empty title="Nenhuma contratação encontrada" description="Cadastre a pessoa e registre o plano ou o uso avulso." />}
+    {query.data && !query.data.results.length && <Empty title="Nenhuma contratação encontrada" description={filtered ? 'Ajuste a busca ou os filtros da consulta.' : 'Cadastre a pessoa e registre o plano ou o uso avulso.'} />}
     <div className="ecowork-orders">{query.data?.results.map(order => {
       const open = order.charges.filter(c => ['open', 'overdue'].includes(c.status));
       const overdue = open.some(c => c.status === 'overdue');
-      return <article className="ecowork-order" key={order.id}>
-        <header><div><h2><Link to={`/pessoas/${order.person}`}>{order.person_name}</Link></h2><p>{order.product_name} · contratação #{order.id}</p></div><Badge value={order.coverage_status === 'active' ? 'regular' : 'neutral'}>{coverage[order.coverage_status]}</Badge></header>
-        {order.cancelled_at ? <Notice>Cancelada em {date(order.cancelled_at)} por #{order.cancelled_by}. {order.cancellation_mode === 'keep_unpaid' ? 'Cobran?as n?o pagas mantidas.' : 'Cobran?as n?o pagas canceladas.'} Motivo: {order.cancellation_reason}</Notice> : <Button variant="secondary" onClick={() => setFinancialAction({ action: 'cancel', order })}>Cancelar contrato</Button>}
+      return <article className="ecowork-order" key={order.id} aria-labelledby={`eco-order-${order.id}`}>
+        <header>
+          <div><h2 id={`eco-order-${order.id}`}><Link to={`/pessoas/${order.person}`}>{order.person_name}</Link></h2><p>{order.product_name} · contratação #{order.id}</p></div>
+          <div className="ecowork-balance">
+            <span>Saldo a pagar pelo cliente</span>
+            <strong>{money(open.reduce((sum, c) => sum + Math.round(Number(c.amount) * 100), 0) / 100)}</strong>
+            {overdue && <Badge value="overdue">Há vencimentos em atraso</Badge>}
+          </div>
+        </header>
+        {order.cancelled_at && <Notice>Cancelada em {date(order.cancelled_at)} por #{order.cancelled_by}. {order.cancellation_mode === 'keep_unpaid' ? 'Cobranças não pagas mantidas.' : 'Cobranças não pagas canceladas.'} Motivo: {order.cancellation_reason}</Notice>}
         <dl className="ecowork-facts">
+          <div><dt>Cobertura</dt><dd><Badge value={order.coverage_status === 'active' ? 'regular' : 'neutral'}>{coverage[order.coverage_status]}</Badge></dd></div>
+          <div><dt>Vigência</dt><dd>{order.starts_on ? `Início: ${date(order.starts_on)}${order.ends_on ? ` · encerra em ${date(order.ends_on)}` : ''}` : order.cancelled_at ? 'Contratação cancelada' : 'Inicia no primeiro pagamento'}</dd></div>
           <div><dt>Total contratado</dt><dd>{money(order.total)}</dd></div>
           <div><dt>Desconto de associado</dt><dd>{order.discount_percent}%</dd></div>
           {order.benefit_snapshot?.benefit && <div><dt>Benefício individual #{order.benefit_snapshot.benefit}</dt><dd>{money(order.benefit_snapshot.discount)} sobre {money(order.benefit_snapshot.after_resident)} após desconto de morador</dd></div>}
-          <div><dt>Vigência</dt><dd>{order.starts_on ? `Início: ${date(order.starts_on)}${order.ends_on ? ` · encerra em ${date(order.ends_on)}` : ''}` : order.cancelled_at ? 'Contrata??o cancelada' : 'Inicia no primeiro pagamento'}</dd></div>
-          <div><dt>Saldo a pagar pelo cliente</dt><dd>{money(open.reduce((sum, c) => sum + Number(c.amount), 0))}{overdue && <Badge value="overdue">Há vencimentos em atraso</Badge>}</dd></div>
         </dl>
         {order.billing_mode === 'card' && <p>Compra no cartão em {order.installments}x. A confirmação abaixo registra a compra aprovada, não os repasses da operadora.</p>}
-        <div className="table-scroll" tabIndex={0} role="region" aria-label={`Parcelas de ${order.person_name}`}><table><thead><tr><th>Cobrança</th><th>Vencimento</th><th>Valor</th><th>Situação</th><th>Recebimento</th></tr></thead><tbody>{order.charges.map(charge => <tr key={charge.id}>
+        {order.charges.length ? <TableRegion label={`Parcelas de ${order.person_name}, contratação #${order.id}`}><table><thead><tr><th>Cobrança</th><th>Vencimento</th><th>Valor</th><th>Situação</th><th>Recebimento</th></tr></thead><tbody>{order.charges.map(charge => <tr key={charge.id}>
           <td>{order.billing_mode === 'card' ? 'Compra no cartão' : `Parcela ${charge.number}/${order.charges.length}`}</td><td>{date(charge.due_date)}</td><td>{money(charge.amount)}</td><td><Badge value={charge.status} /></td>
-          <td>{charge.payment ? <span>Confirmado em {date(charge.payment.paid_on)}<small>Operador #{charge.payment.actor} · {charge.payment.reference || charge.payment.method}</small></span> : charge.status === 'cancelled' ? <span>Cobran?a cancelada</span> : <Button variant="secondary" disabled={charge.number > 1 && !order.charges.some(c => c.number === 1 && c.payment)} onClick={() => setPayment({ order, charge })}>Registrar pagamento</Button>}
+          <td>{charge.payment ? <span>Confirmado em {date(charge.payment.paid_on)}<small>Operador #{charge.payment.actor} · {charge.payment.reference || charge.payment.method}</small></span> : charge.status === 'cancelled' ? <span>Cobrança cancelada</span> : charge.number > 1 && !order.charges.some(c => c.number === 1 && c.payment) ? <span>Aguardando a primeira parcela</span> : <Button variant="secondary" onClick={() => setPayment({ order, charge })}>Registrar pagamento</Button>}
           {charge.payment && <div className="ecowork-financial-buttons">
             {!(charge.payment.refunds?.length) && <Button variant="secondary" onClick={() => setFinancialAction({ action: 'void', order, payment: charge.payment! })}>Corrigir lançamento</Button>}
             {Math.round(Number(charge.payment.amount) * 100) > (charge.payment.refunds || []).reduce((sum, refund) => sum + Math.round(Number(refund.amount) * 100), 0) && <Button variant="secondary" onClick={() => setFinancialAction({ action: 'refund', order, payment: charge.payment! })}>Registrar devolução</Button>}
           </div>}
           </td>
-        </tr>)}</tbody></table></div>
-        <FinancialHistory payments={order.charges.flatMap(c => c.payments || [])} />
+        </tr>)}</tbody></table></TableRegion> : <p>Esta contratação não tem cobranças.</p>}
+        <footer className="ecowork-order-footer">
+          <FinancialHistory payments={order.charges.flatMap(c => c.payments || [])} />
+          {!order.cancelled_at && <Button variant="ghost" onClick={() => setFinancialAction({ action: 'cancel', order })}>Cancelar contrato</Button>}
+        </footer>
       </article>;
     })}</div>
     {query.data && <Pagination page={page} count={query.data.count} onChange={setPage} />}
-    {financialAction && <FinancialAction {...financialAction} onClose={() => setFinancialAction(undefined)} />}
-    {creating && <CreateOrder onClose={() => setCreating(false)} />}
-    {payment && <ReceivePayment {...payment} onClose={() => setPayment(undefined)} />}
-  </>;
+    {financialAction && <FinancialAction {...financialAction} onClose={() => setFinancialAction(undefined)} onSaved={() => setSuccess({ cancel: 'Contratação cancelada.', void: 'Lançamento corrigido.', refund: 'Devolução registrada.' }[financialAction.action])} />}
+    {creating && <CreateOrder onClose={() => setCreating(false)} onSaved={() => setSuccess('Contratação registrada.')} />}
+    {payment && <ReceivePayment {...payment} onClose={() => setPayment(undefined)} onSaved={() => setSuccess('Pagamento registrado.')} />}
+  </div>;
 }
 
-function CreateOrder({ onClose }: { onClose: () => void }) {
+function CreateOrder({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const cache = useQueryClient();
   const [search, setSearch] = useState('');
   const [person, setPerson] = useState<Person>();
@@ -147,7 +171,7 @@ function CreateOrder({ onClose }: { onClose: () => void }) {
     <form onSubmit={async e => { e.preventDefault(); if (!person || !pricing.data || pending) return; setPending(true); setError(undefined); try {
       const waived = Number(pricing.data.total) === 0;
       await post('ecowork/orders/', { person: person.id, product, quantity: 1, billing_mode: waived ? 'cash' : mode, installments: waived ? 1 : installments, first_due: waived ? today() : due, expected_total: pricing.data.total, request_key: key, ...(benefit ? { benefit: Number(benefit) } : {}) });
-      await cache.invalidateQueries(); onClose();
+      await cache.invalidateQueries(); onSaved(); onClose();
     } catch (err) { setError(err); } finally { setPending(false); } }}>
       <fieldset disabled={pending} className="ecowork-fields">
         <Field label="Buscar pessoa"><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Digite o nome" /></Field>
@@ -173,7 +197,7 @@ function CreateOrder({ onClose }: { onClose: () => void }) {
   </Modal>;
 }
 
-function ReceivePayment({ charge, order, onClose }: { charge: Charge; order: Order; onClose: () => void }) {
+function ReceivePayment({ charge, order, onClose, onSaved }: { charge: Charge; order: Order; onClose: () => void; onSaved: () => void }) {
   const cache = useQueryClient();
   const [paidOn, setPaidOn] = useState(today());
   const [method, setMethod] = useState(order.billing_mode === 'card' ? 'card' : 'pix');
@@ -185,7 +209,7 @@ function ReceivePayment({ charge, order, onClose }: { charge: Charge; order: Ord
   const change = () => setKey(crypto.randomUUID());
   return <Modal open title="Confirmar recebimento" onClose={() => !pending && onClose()}><form onSubmit={async e => { e.preventDefault(); if (!confirmed || pending) return; setPending(true); setError(undefined); try {
     await post(`ecowork/charges/${charge.id}/receive/`, { amount: charge.amount, paid_on: paidOn, method, reference, request_key: key });
-    await cache.invalidateQueries(); onClose();
+    await cache.invalidateQueries(); onSaved(); onClose();
   } catch (err) { setError(err); } finally { setPending(false); } }}><fieldset disabled={pending} className="ecowork-fields">
     <p>{order.person_name} · {order.product_name}</p><div className="ecowork-price"><span>Valor integral desta cobrança</span><strong>{money(charge.amount)}</strong></div>
     <Field label="Data do pagamento"><input type="date" value={paidOn} max={today()} required onChange={e => { setPaidOn(e.target.value); change(); }} /></Field>

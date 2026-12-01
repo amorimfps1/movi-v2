@@ -15,6 +15,8 @@ import {
   Field,
   Badge,
   Empty,
+  SectionIndex,
+  TableRegion,
 } from "./ui";
 import { date, money, monthStart, today, label } from "./format";
 export function Reports() {
@@ -39,14 +41,13 @@ export function Reports() {
       </Notice>
     );
   return (
-    <>
+    <div className="analysis-workspace">
       <PageTitle
-        eyebrow="CONSULTA E ACOMPANHAMENTO"
         title="Relatórios"
-        description="Acompanhe os principais indicadores."
+        description="Consulte resultados por período e a posição atual das turmas."
       />
       <form
-        className="report-period sheet"
+        className="report-period"
         onSubmit={(event) => {
           event.preventDefault();
           setPeriod({ ...draft });
@@ -77,28 +78,28 @@ export function Reports() {
         </Field>
         <Button type="submit">Consultar período</Button>
       </form>
-      <ConversionReport start={period.start} end={period.end} />
-      {admin && <AttritionReport start={period.start} end={period.end} />}
-      {admin && <OccupancyReport />}
-      {admin && <FrequencyReport />}
+      <p className="report-caption" role="status">
+        Período aplicado de <strong>{date(period.start)}</strong> a <strong>{date(period.end)}</strong>.
+      </p>
+      <SectionIndex label="Seções dos relatórios" sections={[
+        ...(admin && query.data && !query.isError ? [["movimento", "Financeiro"]] as const : []),
+        ["conversao", "Conversão"],
+        ...(admin ? [["evasao", "Evasão"], ["ocupacao", "Ocupação"], ["frequencia", "Frequência"]] as const : []),
+        ...(admin && query.data && !query.isError ? [["exportacao", "Exportação"]] as const : []),
+      ]} />
       {query.isPending ? (
         <Loading />
       ) : query.error ? (
-        <ErrorNotice error={query.error} />
+        <><ErrorNotice error={query.error} /><Button variant="secondary" onClick={() => void query.refetch()}>Recarregar resumo do período</Button></>
       ) : (
         query.data && (
           <>
-            <p className="report-caption">
-              Consulta de <strong>{date(period.start)}</strong> a{" "}
-              <strong>{date(period.end)}</strong>
-            </p>
             {admin && (
               <div className="report-layout">
-                <section className="sheet">
+                <section className="analysis-section" id="movimento" tabIndex={-1} aria-labelledby="report-finance-title">
                   <div className="section-heading">
                     <div>
-                      <p className="eyebrow">FINANCEIRO</p>
-                      <h2>Financeiro</h2>
+                      <h2 id="report-finance-title">Financeiro</h2>
                     </div>
                     <Link
                       className="text-link"
@@ -145,7 +146,7 @@ export function Reports() {
                   </p></details>
                   <div className="report-categories">
                     <h3>Recebido por finalidade</h3>
-                    <table>
+                    {Object.keys(query.data.categories ?? {}).length > 0 ? <TableRegion label="Recebimentos por finalidade"><table>
                       <thead>
                         <tr>
                           <th>Categoria</th>
@@ -165,10 +166,10 @@ export function Reports() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </table></TableRegion> : <p>Nenhum valor por finalidade retornado para o período.</p>}
                   </div>
                 </section>
-                <aside className="sheet">
+                <aside className="analysis-section current-register">
                   <div className="section-heading">
                     <h2>Base cadastral atual</h2>
                   </div>
@@ -196,7 +197,7 @@ export function Reports() {
                 </aside>
               </div>
             )}
-            <section className="sheet commercial-report">
+            <section className="analysis-section commercial-report">
               <div className="section-heading">
                 <div>
                   <h2>Leads e matrículas</h2>
@@ -205,14 +206,14 @@ export function Reports() {
               <div className="commercial-flow">
                 <div>
                   <span>Leads no período</span>
-                  <strong>{query.data.leads ?? 0}</strong>
+                  <strong>{query.data.leads ?? "—"}</strong>
                 </div>
-                <ArrowUpRight size={24} />
+                <ArrowUpRight size={24} aria-hidden="true" />
                 <div>
                   <span>Convertidos em aluno</span>
-                  <strong>{query.data.conversions ?? 0}</strong>
+                  <strong>{query.data.conversions ?? "—"}</strong>
                 </div>
-                <ArrowUpRight size={24} />
+                <ArrowUpRight size={24} aria-hidden="true" />
                 <div>
                   <span>Matrículas desses alunos</span>
                   <strong>
@@ -227,8 +228,15 @@ export function Reports() {
                 )}
               </p></details>
             </section>
-            {admin && (
-              <section className="sheet export-section">
+          </>
+        )
+      )}
+      <ConversionReport start={period.start} end={period.end} />
+      {admin && <AttritionReport start={period.start} end={period.end} />}
+      {admin && <OccupancyReport />}
+      {admin && <FrequencyReport />}
+            {admin && query.data && !query.isError && (
+              <section className="analysis-section export-section" id="exportacao" tabIndex={-1}>
                 <div>
                   <FileSpreadsheet size={25} />
                   <div>
@@ -280,17 +288,14 @@ export function Reports() {
                 {success && <Notice tone="success">{success}</Notice>}
               </section>
             )}
-          </>
-        )
-      )}
-    </>
+    </div>
   );
 }
 
 function AttritionReport({ start, end }: { start: string; end: string }) {
   const query = useApi<{ start: string; end: string; active_at_start: number; early_cancellations: number; normal_completions: number; unknown_end: number; unknown_cancellation: number; percent: string | null; definition: string }>(`reports/attrition/?${new URLSearchParams({ start, end })}`);
-  return <section className="sheet section-pad"><h2>Evasão</h2>
-    {query.isPending ? <Loading /> : query.error ? <ErrorNotice error={query.error} /> : typeof query.data?.active_at_start !== 'number' ? <Notice tone="error">Não foi possível interpretar a evasão recebida.</Notice> : query.data && <>
+  return <section className="analysis-section" id="evasao" tabIndex={-1}><h2>Evasão</h2>
+    {query.isPending ? <Loading /> : query.error ? <><ErrorNotice error={query.error} /><Button variant="secondary" onClick={() => void query.refetch()}>Recarregar evasão</Button></> : typeof query.data?.active_at_start !== 'number' ? <Notice tone="error">Não foi possível interpretar a evasão recebida.</Notice> : query.data && <>
       <details className="report-method"><summary>Como é calculada</summary><p>{query.data.definition}</p></details>
       <dl className="report-metrics"><div><dt>Evasão</dt><dd>{query.data.percent === null ? 'Sem base definida' : `${Number(query.data.percent).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}</dd></div><div><dt>Ativas no início</dt><dd>{query.data.active_at_start}</dd></div><div><dt>Cancelamentos antecipados</dt><dd>{query.data.early_cancellations}</dd></div><div><dt>Conclusões normais</dt><dd>{query.data.normal_completions}</dd></div><div><dt>Sem fim conhecido</dt><dd>{query.data.unknown_end}</dd></div><div><dt>Sem data de cancelamento</dt><dd>{query.data.unknown_cancellation}</dd></div></dl>
     </>}
@@ -299,8 +304,8 @@ function AttritionReport({ start, end }: { start: string; end: string }) {
 function ConversionReport({ start, end }: { start: string; end: string }) {
   const query = useApi<{ start: string; end: string; leads: number; converted_people: number; converted_enrollments: number; person_percent: string | null; enrollment_percent: string | null; definition: string }>(`reports/conversion/?${new URLSearchParams({ start, end })}`);
   const percent = (value: string | null) => value === null ? 'Sem leads' : `${Number(value).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-  return <section className="sheet section-pad"><h2>Conversão de leads</h2>
-    {query.isPending ? <Loading /> : query.error ? <ErrorNotice error={query.error} /> : typeof query.data?.leads !== 'number' ? <Notice tone="error">Não foi possível interpretar a conversão recebida.</Notice> : query.data && <>
+  return <section className="analysis-section" id="conversao" tabIndex={-1}><h2>Conversão de leads</h2>
+    {query.isPending ? <Loading /> : query.error ? <><ErrorNotice error={query.error} /><Button variant="secondary" onClick={() => void query.refetch()}>Recarregar conversão</Button></> : typeof query.data?.leads !== 'number' ? <Notice tone="error">Não foi possível interpretar a conversão recebida.</Notice> : query.data && <>
       <dl className="report-metrics"><div><dt>Leads no período</dt><dd>{query.data.leads}</dd></div><div><dt>Pessoas vinculadas</dt><dd>{query.data.converted_people} <small>{percent(query.data.person_percent)}</small></dd></div><div><dt>Leads com matrícula atribuída</dt><dd>{query.data.converted_enrollments} <small>{percent(query.data.enrollment_percent)}</small></dd></div></dl>
       <details className="report-method"><summary>Como é calculada</summary><p>{query.data.definition}</p></details>
     </>}
@@ -312,13 +317,13 @@ function FrequencyReport() {
   const [configuring, setConfiguring] = useState(false);
   const query = useApi<{ on: string; definition: string; short_days: number; long_days: number; absence_threshold: number; enrollments: { enrollment: number; person: string; class_name: string; short_window: Window; long_window: Window; consecutive_absences: number; alert: boolean }[] }>('reports/frequency/');
   const percent = (value: string | null) => value === null ? 'Sem registros' : `${Number(value).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-  return <section className="sheet section-pad"><div className="report-frequency-heading"><h2>Frequência e faltas</h2>{user?.roles.includes('coordinator') && query.data && <Button variant="secondary" onClick={() => setConfiguring(true)}>Configurar indicador</Button>}</div>
-    {query.isPending ? <Loading /> : query.error ? <ErrorNotice error={query.error} /> : !Array.isArray(query.data?.enrollments) ? <Notice tone="error">Não foi possível interpretar a frequência recebida.</Notice> : query.data && <>
+  return <section className="analysis-section" id="frequencia" tabIndex={-1}><div className="report-frequency-heading"><h2>Frequência e faltas</h2>{user?.roles.includes('coordinator') && query.data && <Button variant="secondary" onClick={() => setConfiguring(true)}>Configurar indicador</Button>}</div>
+    {query.isPending ? <Loading /> : query.error ? <><ErrorNotice error={query.error} /><Button variant="secondary" onClick={() => void query.refetch()}>Recarregar frequência</Button></> : !Array.isArray(query.data?.enrollments) ? <Notice tone="error">Não foi possível interpretar a frequência recebida.</Notice> : query.data && <>
       <p>Em {date(query.data.on)} · Alerta a partir de {query.data.absence_threshold} faltas consecutivas.</p>
       <details className="report-method"><summary>Como é calculada</summary><p>{query.data.definition}</p></details>
-      {!query.data.enrollments.length ? <p>Nenhuma matrícula regular vigente.</p> : <div className="table-wrap"><table><thead><tr><th>Aluno</th><th>Turma</th><th>{query.data.short_days} dias</th><th>{query.data.long_days} dias</th><th>Faltas consecutivas</th></tr></thead><tbody>
+      {!query.data.enrollments.length ? <p>Nenhuma matrícula regular vigente.</p> : <TableRegion label="Frequência por matrícula"><table><thead><tr><th>Aluno</th><th>Turma</th><th>{query.data.short_days} dias</th><th>{query.data.long_days} dias</th><th>Faltas consecutivas</th></tr></thead><tbody>
         {query.data.enrollments.map((row) => <tr key={row.enrollment}><td><Link to={`/matriculas/${row.enrollment}`}>{row.person}</Link></td><td>{row.class_name}</td><td>{percent(row.short_window.percent)}</td><td>{percent(row.long_window.percent)}</td><td>{row.consecutive_absences}{row.alert ? ' · Atenção' : ''}</td></tr>)}
-      </tbody></table></div>}
+      </tbody></table></TableRegion>}
     </>}
     {configuring && query.data && <ActionForm title="Configurar frequência" endpoint="reports/frequency-policy/" fields={[
       { key: 'short_days', label: 'Janela menor em dias', type: 'number', min: 1, max: 3650, required: true, default: query.data.short_days },
@@ -330,14 +335,22 @@ function FrequencyReport() {
 }
 function OccupancyReport() {
   const query = useApi<{ on: string; definition: string; classes: { class_group: number; name: string; capacity: number; regular: number; experimental: number; waiting: number; percent: string }[] }>('reports/occupancy/');
-  return <section className="sheet section-pad">
+  return <section className="analysis-section" id="ocupacao" tabIndex={-1}>
     <h2>Ocupação das turmas</h2>
-    {query.isPending ? <Loading /> : query.error ? <ErrorNotice error={query.error} /> : !Array.isArray(query.data?.classes) ? <Notice tone="error">Não foi possível interpretar a ocupação recebida.</Notice> : query.data && <>
+    {query.isPending ? <Loading /> : query.error ? <><ErrorNotice error={query.error} /><Button variant="secondary" onClick={() => void query.refetch()}>Recarregar ocupação</Button></> : !Array.isArray(query.data?.classes) ? <Notice tone="error">Não foi possível interpretar a ocupação recebida.</Notice> : query.data && <>
       <p>Posição em {date(query.data.on)}.</p>
       <details className="report-method"><summary>Como é calculada</summary><p>{query.data.definition}</p></details>
-      {!query.data.classes.length ? <p>Nenhuma turma ativa.</p> : <div className="table-wrap"><table><thead><tr><th>Turma</th><th>Matrículas</th><th>Capacidade</th><th>Ocupação</th><th>Experimentais</th><th>Espera</th></tr></thead><tbody>
-        {query.data.classes.map((group) => <tr key={group.class_group}><td><Link to={`/turmas/${group.class_group}`}>{group.name}</Link></td><td>{group.regular}</td><td>{group.capacity}</td><td>{Number(group.percent).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</td><td>{group.experimental}</td><td>{group.waiting}</td></tr>)}
-      </tbody></table></div>}
+      {!query.data.classes.length ? <p>Nenhuma turma ativa.</p> : <TableRegion label="Ocupação por turma"><table><thead><tr><th>Turma</th><th>Matrículas</th><th>Capacidade</th><th>Ocupação</th><th>Experimentais</th><th>Espera</th></tr></thead><tbody>
+        {query.data.classes.map((group) => {
+          const percent = Number(group.percent);
+          return <tr key={group.class_group}><td><Link to={`/turmas/${group.class_group}`}>{group.name}</Link></td><td>{group.regular}</td><td>{group.capacity}</td>
+            <td>{group.percent != null && Number.isFinite(percent) ? <span className="occupancy-value">
+              <meter aria-hidden="true" max={100} value={percent} />
+              <span>{percent.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</span>
+            </span> : "Sem base definida"}</td>
+            <td>{group.experimental}</td><td>{group.waiting}</td></tr>;
+        })}
+      </tbody></table></TableRegion>}
     </>}
   </section>;
 }

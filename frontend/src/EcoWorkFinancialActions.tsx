@@ -9,16 +9,17 @@ type ActionOrder = { id: number; person_name: string; product_name: string; canc
 const cents = (value: string) => Math.round(Number(value) * 100);
 
 export function FinancialHistory({ payments }: { payments: EcoPayment[] }) {
-  return <details className="ecowork-history"><summary>Histórico financeiro ({payments.length} recebimentos)</summary>
-    {payments.map(payment => <div key={payment.id}>
+  return <details className="ecowork-history"><summary>Histórico financeiro ({payments.length} {payments.length === 1 ? "recebimento" : "recebimentos"})</summary>
+    {!payments.length && <p>Nenhum recebimento registrado.</p>}
+    {!!payments.length && <ol className="history-timeline" role="list">{payments.map(payment => <li key={payment.id}>
       <p><strong>Recebimento #{payment.id} · {money(payment.amount)}</strong> · {date(payment.paid_on)} · operador #{payment.actor}</p>
       {payment.voided_at && <p>Lançamento invalidado em {timestamp(payment.voided_at)} por #{payment.voided_by}: {payment.void_reason}</p>}
       {payment.refunds?.map(refund => <p key={refund.id}>Devolução #{refund.id}: {money(refund.amount)} em {date(refund.refunded_on)} · {refund.method} · {refund.reference || 'Sem referência'} · operador #{refund.actor}. Motivo: {refund.reason}</p>)}
-    </div>)}
+    </li>)}</ol>}
   </details>;
 }
 
-export function FinancialAction({ action, order, payment, onClose }: { action: 'cancel' | 'void' | 'refund'; order: ActionOrder; payment?: EcoPayment; onClose: () => void }) {
+export function FinancialAction({ action, order, payment, onClose, onSaved }: { action: 'cancel' | 'void' | 'refund'; order: ActionOrder; payment?: EcoPayment; onClose: () => void; onSaved?: () => void }) {
   const cache = useQueryClient();
   const [reason, setReason] = useState('');
   const [mode, setMode] = useState('');
@@ -41,7 +42,7 @@ export function FinancialAction({ action, order, payment, onClose }: { action: '
       try {
         const endpoint = action === 'cancel' ? `ecowork/orders/${order.id}/cancel/` : `ecowork/payments/${payment!.id}/${action}/`;
         await post(endpoint, { reason, ...(action === 'cancel' ? { mode } : action === 'refund' ? { amount, refunded_on: refundedOn, method, reference, request_key: key } : {}) });
-        await cache.invalidateQueries(); onClose();
+        await cache.invalidateQueries(); onSaved?.(); onClose();
       } catch (err) { setError(err); } finally { setPending(false); }
     }}><fieldset disabled={pending} className="ecowork-fields">
       <p>{order.person_name} · {order.product_name} · contratação #{order.id}</p>

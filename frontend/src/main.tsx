@@ -8,6 +8,7 @@ import "@fontsource/manrope/latin-600.css";
 import "@fontsource/manrope/latin-700.css";
 import "@fontsource/manrope/latin-800.css";
 import "./styles.css";
+import "./layouts.css";
 import { AuthProvider } from "./auth";
 import { App } from "./App";
 import { initializeTheme } from "./theme";

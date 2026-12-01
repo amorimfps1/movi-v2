@@ -14,6 +14,8 @@ import {
   Badge,
   Empty,
   Pagination,
+  SectionIndex,
+  TableRegion,
 } from "./ui";
 import { ActionForm, RecordForm } from "./forms";
 import { enrollmentFields } from "./schema";
@@ -41,12 +43,16 @@ function EnrollmentRecord({ id }: { id: string }) {
   const [renewing, setRenewing] = useState(false);
   const [repairing, setRepairing] = useState(false);
   if (enrollment.isPending) return <Loading />;
-  if (enrollment.error) return <ErrorNotice error={enrollment.error} />;
+  if (enrollment.error) return <>
+    <Link className="back-link" to="/matriculas"><ChevronLeft size={16} />Todas as matrículas</Link>
+    <ErrorNotice error={enrollment.error} />
+    <Button variant="secondary" onClick={() => void enrollment.refetch()}>Tentar carregar matrícula novamente</Button>
+  </>;
   if (!enrollment.data) return null;
   const value = enrollment.data;
   const state = eligibility.data ?? value.eligibility;
   return (
-    <>
+    <div className="record-page">
       <Link className="back-link" to="/matriculas">
         <ChevronLeft size={16} />
         Todas as matrículas
@@ -55,6 +61,7 @@ function EnrollmentRecord({ id }: { id: string }) {
         eyebrow={`MATRÍCULA · #${id}`}
         title={value.student_name || `Aluno #${value.student}`}
         description={value.class_name || `Turma #${value.class_group}`}
+        status={<Badge value={value.administrative_status} />}
         actions={
           <>
             <Link
@@ -76,38 +83,44 @@ function EnrollmentRecord({ id }: { id: string }) {
         }
       />
       {notice && <Notice tone="success">{notice}</Notice>}
-      {value.cancelled_on && value.administrative_status !== "cancelled" && <Notice tone="warning">Cancelamento programado para {date(value.cancelled_on)}.</Notice>}
+      {!!value.cancelled_on && value.administrative_status !== "cancelled" && <Notice tone="warning">Cancelamento programado para {date(value.cancelled_on)}.</Notice>}
       {suspending && <ActionForm title="Suspender matrícula" endpoint={`enrollments/${id}/suspensions/`}
         description="A suspensão impede a participação no período autorizado e não altera cobranças nem prorroga o contrato."
         fields={[{ key: "starts_on", label: "Início", type: "date", required: true, default: today() },
           { key: "ends_on", label: "Fim", type: "date", required: true },
           { key: "reason", label: "Justificativa", type: "textarea", required: true, wide: true }]}
         button="Registrar suspensão" onClose={() => setSuspending(false)} onSaved={() => setNotice("Suspensão registrada.")} />}
-      <section className="sheet section-pad"><h2>Suspensões</h2>
-        {suspensions.isPending ? <Loading /> : suspensions.error ? <ErrorNotice error={suspensions.error} /> : !suspensions.data?.length ? <p>Nenhuma suspensão registrada.</p> :
-          <ul>{suspensions.data.map((item) => <li key={item.id}>{date(item.starts_on)} a {date(item.ends_on)} · {String(item.reason)} · Conta #{String(item.actor)}</li>)}</ul>}
-      </section>
-      {value.contract_version === 1 && <section className="sheet section-pad">
-        <h2>Contrato e parcelas</h2>
-        <p>Vigência: {date(value.start_date)} a {date(value.end_date)} · {String(value.installments)} parcelas · Total {money(value.amount)} · Taxa {money(value.fee_amount)}</p>
-        <Notice>Consulte abaixo as datas e valores preservados no cronograma deste contrato.</Notice>
-        <div className="contract-actions"><Button variant="secondary" onClick={() => setRepairing(true)}>Regularizar cobranças ausentes</Button>
-        <Button variant="secondary" onClick={() => setRenewing(true)}>Renovar contrato</Button>
-        </div>
-      </section>}
       {repairing && <ActionForm title="Regularizar cobranças" description="Recria apenas obrigações ausentes do cronograma original, sem alterar datas ou duplicar parcelas."
         endpoint={`enrollments/${id}/repair_charges/`} fields={[]} onClose={() => setRepairing(false)} onSaved={() => setNotice('Cronograma conferido e cobranças ausentes geradas.')} />}
       {renewing && <RecordForm title="Renovar contrato" endpoint={`enrollments/${id}/renew/`}
         fields={enrollmentFields.filter(f => !['student', 'class_group'].includes(f.key))}
         initial={{ is_minor: value.is_minor, guardian: value.guardian, student: value.student }}
         onClose={() => setRenewing(false)} onSaved={row => setNotice(`Renovação registrada na matrícula #${row.id}.`)} />}
-      <Journey step={state?.eligible ? 3 : 2} />
-      <div className="detail-grid">
-        <div className="detail-column">
-          <section className="sheet">
+      <Journey step={!eligibility.isError && state?.eligible === true ? 3 : 2} />
+      <div className="record-layout">
+        <SectionIndex sections={[["participacao", "Participação"], ["contrato", "Contrato"], ["cobrancas", "Cobranças"], ["historico", "Histórico"]]} />
+        <div className="record-content">
+          <section className="record-section eligibility-sheet" id="participacao" tabIndex={-1}>
+            <div className="section-heading">
+              <h2>Participação nas aulas</h2>
+              <Button variant="secondary" onClick={() => void eligibility.refetch()} disabled={eligibility.isFetching}>
+                <RefreshCw size={17} /> {eligibility.isFetching ? "Consultando…" : "Reavaliar participação"}
+              </Button>
+            </div>
+            <div className="eligibility-decision">
+              {eligibility.isPending ? <Loading /> : eligibility.error ? <ErrorNotice error={eligibility.error} /> : (
+                <>
+                  <Badge value={state?.status || "pending"} />
+                  <p className="eligibility-title">{state?.reason || "A matrícula inicia pendente de liberação."}</p>
+                  {state?.decisions?.length > 0 && <p className="muted">Decisões necessárias: {state.decisions.join(", ")}</p>}
+                  <p className="period-note">Avaliação em {date(today())}, horário de São Paulo. Cadastro e pagamento isolados não comprovam participação.</p>
+                </>
+              )}
+            </div>
+          </section>
+          <section className="record-section" id="contrato" tabIndex={-1}>
             <div className="section-heading">
               <h2>Condições do vínculo</h2>
-              <Badge value={value.administrative_status} />
             </div>
             <dl className="details-list">
               {value.is_minor != null && <div><dt>Menor de idade</dt><dd>{value.is_minor ? 'Sim' : 'Não'}</dd></div>}
@@ -136,54 +149,26 @@ function EnrollmentRecord({ id }: { id: string }) {
                 <dt>Tipo</dt>
                 <dd>{label(value.kind)}</dd>
               </div>
+              {value.contract_version === 1 && <>
+                <div><dt>Vigência</dt><dd>{date(value.start_date)} a {date(value.end_date)}</dd></div>
+                <div><dt>Parcelas</dt><dd>{String(value.installments ?? "Não informado")}</dd></div>
+                <div><dt>Taxa de matrícula</dt><dd>{money(value.fee_amount)}</dd></div>
+              </>}
             </dl>
             <div className="section-pad">
               <Notice tone="warning">
                 {value.contract_version === 1 ? 'Valores e cronograma originais preservados. Alterações contratuais exigem procedimento próprio.' : 'Matrícula legada: vigência e cronograma não foram inferidos. Requer revisão das condições originais.'}
               </Notice>
             </div>
-          </section>
-          <EnrollmentConditions enrollmentId={id} />
-        </div>
-        <div>
-          <section className="sheet eligibility-sheet">
-            <div className="section-heading">
-              <h2>Participação nas aulas</h2>
-              <Button
-                variant="ghost"
-                onClick={() => void eligibility.refetch()}
-                aria-label="Reavaliar participação"
-              >
-                <RefreshCw size={17} />
-              </Button>
-            </div>
-            <div className="section-pad">
-              {eligibility.isPending ? (
-                <Loading />
-              ) : eligibility.error ? (
-                <ErrorNotice error={eligibility.error} />
-              ) : (
-                <>
-                  <Badge value={state?.status || "pending"} />
-                  <h3 className="eligibility-title">
-                    {state?.reason ||
-                      "A matrícula inicia pendente de liberação."}
-                  </h3>
-                  {state?.decisions?.length > 0 && (
-                    <p className="muted">
-                      Decisões necessárias: {state.decisions.join(", ")}
-                    </p>
-                  )}
-                  <p className="period-note">
-                    Avaliação em {date(today())}, horário de São Paulo. Cadastro
-                    e pagamento isolados não comprovam participação.
-                  </p>
-                </>
-              )}
-            </div>
+            {value.contract_version === 1 && <div className="contract-actions">
+              <Button variant="secondary" onClick={() => setRepairing(true)}>Regularizar cobranças ausentes</Button>
+              <Button variant="secondary" onClick={() => setRenewing(true)}>Renovar contrato</Button>
+            </div>}
           </section>
           <section
-            className="sheet charges-sheet"
+            className="record-section"
+            id="cobrancas"
+            tabIndex={-1}
             aria-label="Cobranças da matrícula"
           >
             <div className="section-heading">
@@ -224,7 +209,7 @@ function EnrollmentRecord({ id }: { id: string }) {
                 }
               />
             ) : (
-              <div className="table-scroll">
+              <TableRegion label="Parcelas e outras cobranças da matrícula">
                 <table>
                   <thead>
                     <tr>
@@ -254,7 +239,7 @@ function EnrollmentRecord({ id }: { id: string }) {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableRegion>
             )}
             {!charges.isPending &&
               !charges.error &&
@@ -267,6 +252,23 @@ function EnrollmentRecord({ id }: { id: string }) {
                 />
               )}
           </section>
+          <div className="record-section enrollment-history" id="historico" tabIndex={-1}>
+            <EnrollmentConditions enrollmentId={id} />
+            <section aria-labelledby="suspensions-title">
+              <h2 id="suspensions-title">Suspensões</h2>
+              {suspensions.isPending ? <Loading /> : suspensions.error ? (
+                <><ErrorNotice error={suspensions.error} /><Button variant="secondary" onClick={() => void suspensions.refetch()}>Recarregar suspensões</Button></>
+              ) : !suspensions.data?.length ? <p>Nenhuma suspensão registrada.</p> : (
+                <ol className="history-timeline" role="list">
+                  {suspensions.data.map((item) => <li key={item.id}>
+                    <strong>{date(item.starts_on)} a {date(item.ends_on)}</strong>
+                    <p>{String(item.reason)}</p>
+                    <small>Conta #{String(item.actor)}</small>
+                  </li>)}
+                </ol>
+              )}
+            </section>
+          </div>
         </div>
       </div>
       {cancel && (
@@ -275,6 +277,6 @@ function EnrollmentRecord({ id }: { id: string }) {
           onSaved={() => setNotice("Cancelamento registrado; histórico preservado.")}
         />
       )}
-    </>
+    </div>
   );
 }

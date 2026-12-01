@@ -1,8 +1,27 @@
 # Verificações MOVI+
 
-Implementação e verificações: 7–8 de outubro de 2026, America/Sao_Paulo.
+Registros de implementação e verificação desde 7 de outubro de 2026, em `America/Sao_Paulo`.
 
 Este documento distingue execução técnica de homologação institucional. Nenhum teste aprova uma regra proposta ou resolve uma DN.
+
+## Prévia da base de repasse — 01/12/2026
+
+- **Backend.** `manage.py test billing.test_payout_basis billing.test_payout_allocation billing.test_payout_agreements --noinput` passou com 13 testes em PostgreSQL 16.15 e em SQLite. A cobertura inclui vínculo com cronograma, dois critérios de rateio, devoluções parciais e integrais, recibos de poucos centavos, pagamento posterior à prestação, dados em revisão, acordos incompatíveis e acesso da Coordenação. A checagem de migrations retornou `No changes detected`.
+- **Frontend.** 49 testes aprovados, TypeScript e build concluídos. O bundle principal ficou em 515,07 kB minificados. O Vite registrou aviso de tamanho.
+- **Edge.** Coordenação abriu a ficha de um recebimento sintético de R$ 100,01, selecionou um acordo e conferiu R$ 10,00 em devoluções e R$ 90,01 líquidos em três meses, todos anteriores ao recebimento. A ficha sinalizou a revisão de uma matrícula cancelada. Secretaria abriu o comprovante e recebeu HTTP 403 na consulta da base. Desktop de 1440 px e celular de 390 px renderizaram a prévia sem rolagem horizontal na página. Capturas locais em `.local/payout-basis-desktop.png` e `.local/payout-basis-mobile.png`.
+- **OpenAPI.** A rota e seus tipos foram incluídos em `docs/openapi.yaml` e o arquivo passou na validação estrutural. A geração registrou o aviso já associado ao enum `StatusF0eEnum` dos catálogos. Esse aviso faz a opção `--fail-on-warn` encerrar com erro.
+
+## Início do plano de 54 passos — 30/11–01/12/2026
+
+- **Ambiente.** PostgreSQL portátil 16.15 com cluster sintético `.local/pgdata-plano-54` em `127.0.0.1:55434`, API em 8014 e Vite em 5184. Aplicadas todas as migrations ao banco `movi_plan54` e executado `seed_demo` com referência de 30/11/2026. `manage.py check` passou e `makemigrations --check --dry-run` retornou `No changes detected`. As verificações usaram configuração de processo e bancos exclusivos de teste.
+- **Frontend.** `npm run test` passou com 49 testes em 12 arquivos e `npm run build` passou com TypeScript. Bundle principal de 511,62 kB minificados, com aviso do Vite. O sandbox recusou o subprocesso esbuild com `EPERM`; fora dele, as duas verificações concluíram.
+- **Perfis no Edge.** Coordenação abriu os acordos de repasse. Secretaria abriu Financeiro e recebeu restrição em Acordos e Acessos. Instrutor abriu Aulas e recebeu restrição em Financeiro. Comunicação abriu Leads e recebeu restrição em Pessoas. As restrições de Acordos, Cobranças e Pessoas também retornaram HTTP 403 na API. A conta sintética Secretaria/Comunicação manteve acesso a Leads e Financeiro, com Acessos restrito.
+- **Fluxos no Edge.** Coordenação agendou o cancelamento de uma matrícula com uma parcela futura, conferiu elegibilidade em 09, 10 e 11/12/2026 e confirmou a recusa de pagamento na parcela selecionada. Secretaria incluiu uma pessoa pela ficha da turma. Coordenação devolveu parcialmente um recebimento e invalidou outro, com justificativa.
+- **Suíte PostgreSQL.** Na primeira rodada, os 211 testes passaram, sem skips. O processo retornou erro no teardown, pois o PostgreSQL iniciado no sandbox recebeu `could not signal for checkpoint: Operation not permitted` ao remover o banco de testes. A repetição usa outro cluster local, em `127.0.0.1:55435`, também com dados isolados. Os nomes dos bancos são distintos entre a suíte completa e os testes direcionados.
+- **Correções de verificação.** Foram corrigidos o valor obrigatório em uma fixture histórica e a referência à turma em uma fixture de concorrência. Na virada do mês, o teste de recusa de parcela passou a usar o vencimento gerado pelo contrato para escolher a data de cancelamento. No Windows, `manage.py test --parallel 4` reiniciava o comando quando cada subprocesso importava `manage.py`. A entrada agora executa o comando apenas no processo principal. `check` e a verificação de migrations passaram após a mudança.
+- **Resultado final dos testes.** A suíte `manage.py test core billing academic ecowork --noinput --parallel 4` aprovou 214 testes em 227,735 segundos em PostgreSQL 16.15, sem skips. A rodada direcionada aprovou oito testes, incluindo migração do histórico, prioridade da fila, cancelamento versus recebimento, devolução versus invalidação e disputa pela última vaga. Os testes simultâneos usam duas conexões independentes e conferem também os registros persistidos. As duas execuções finais retornaram código 0 e removeram seus bancos de teste.
+
+O acompanhamento de cada etapa está em [progress.md](progress.md#execução-do-plano-de-54-passos--301101122026).
 
 ## Cadastro central e consultas EcoWork — 05/11/2026
 

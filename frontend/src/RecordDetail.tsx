@@ -19,6 +19,7 @@ import {
   Badge,
   Empty,
   Pagination,
+  SectionIndex,
 } from "./ui";
 import { date, money, label } from "./format";
 import { useAuth, isAdmin } from "./auth";
@@ -57,9 +58,24 @@ function RecordDetails({ spec, id }: { spec: ResourceSpec; id: string }) {
     spec.endpoint === "classes/",
   );
   if (query.isPending) return <Loading />;
-  if (query.error) return <ErrorNotice error={query.error} />;
+  if (query.error) return <>
+    <Link className="back-link" to={`/${spec.slug}`}><ChevronLeft size={16} />{spec.title}</Link>
+    <ErrorNotice error={query.error} />
+    <Button variant="secondary" onClick={() => void query.refetch()}>Tentar carregar ficha novamente</Button>
+  </>;
   if (!query.data) return null;
   const row = query.data;
+  const isClass = spec.endpoint === "classes/";
+  const isLead = spec.endpoint === "leads/";
+  const isPerson = spec.endpoint === "people/";
+  const hasContacts = admin && (isPerson || isLead);
+  const sections: [string, string][] = [["cadastro", "Cadastro"]];
+  if (isClass) sections.unshift(["encontros", "Encontros"]);
+  if (isPerson) sections.push(["vinculos", "Vínculos e financeiro"]);
+  if (isLead && row.trial_info) sections.push(["experimental", "Experimental"]);
+  if (isLead && admin) sections.push(["conversao", "Conversão"]);
+  if (isClass && admin) sections.push(["espera", "Lista de espera"]);
+  if (hasContacts) sections.push(["preferencias", "Preferências de contato"]);
   const show = (key: string) => {
     const field = spec.fields.find((item) => item.key === key)!;
     const value = row[key];
@@ -95,41 +111,10 @@ function RecordDetails({ spec, id }: { spec: ResourceSpec; id: string }) {
     }
     return label(value);
   };
-  return (
-    <>
-      <Link className="back-link" to={`/${spec.slug}`}>
-        <ChevronLeft size={16} />
-        {spec.title}
-      </Link>
-      <PageTitle
-        eyebrow={`FICHA · #${id}`}
-        title={String(row.name || row.student_name || spec.title)}
-        description={
-          spec.endpoint === "classes/"
-            ? String(row.modality_name || "")
-            : spec.description
-        }
-        actions={
-          !spec.readOnly &&
-          spec.editable !== false && (
-            <Button variant="secondary" onClick={() => setEditing(true)}>
-              <Pencil size={17} />
-              Editar {spec.singular}
-            </Button>
-          )
-        }
-      />
-      {success && <Notice tone="success">{success}</Notice>}
-      {spec.endpoint === "leads/" && admin && <Journey step={row.student ? 1 : 0} />}
-      <div className="detail-grid">
-        <section className="sheet">
+  const registration = (
+        <section className="record-section" id="cadastro" tabIndex={-1}>
           <div className="section-heading">
             <h2>Informações do cadastro</h2>
-            {"active" in row && (
-              <Badge value={row.active ? "regular" : "cancelled"}>
-                {row.active ? "Ativo" : "Inativo"}
-              </Badge>
-            )}
           </div>
           <dl className="details-list">
             {spec.endpoint === "people/" && !!row.has_guardianships && <div><dt>Categoria</dt><dd>Responsável</dd></div>}
@@ -150,12 +135,41 @@ function RecordDetails({ spec, id }: { spec: ResourceSpec; id: string }) {
             </div>
           )}
         </section>
-        <div>
-          {spec.endpoint === "people/" && <PersonOverview id={id} />}
+  );
+  return (
+    <div className="record-page">
+      <Link className="back-link" to={`/${spec.slug}`}>
+        <ChevronLeft size={16} />
+        {spec.title}
+      </Link>
+      <PageTitle
+        eyebrow={`FICHA · #${id}`}
+        title={String(row.name || row.student_name || spec.title)}
+        description={isClass ? String(row.modality_name || "") : undefined}
+        status={"active" in row
+          ? <Badge value={row.active ? "regular" : "cancelled"}>{row.active ? "Ativo" : "Inativo"}</Badge>
+          : isLead ? <Badge value={row.status} /> : undefined}
+        actions={
+          !spec.readOnly &&
+          spec.editable !== false && (
+            <Button variant="secondary" onClick={() => setEditing(true)}>
+              <Pencil size={17} />
+              Editar {spec.singular}
+            </Button>
+          )
+        }
+      />
+      {success && <Notice tone="success">{success}</Notice>}
+      {isLead && admin && <Journey step={row.student ? 1 : 0} />}
+      <div className="record-layout">
+        {sections.length > 1 && <SectionIndex sections={sections} />}
+        <div className="record-content">
+          {!isClass && registration}
+          {isPerson && <div id="vinculos" className="record-section" tabIndex={-1}><PersonOverview id={id} /></div>}
           <EcoWorkActions endpoint={spec.endpoint} row={row} />
-          {spec.endpoint === "leads/" && !!row.trial_info && (() => {
+          {isLead && !!row.trial_info && (() => {
             const trial = row.trial_info as { lesson: number; class_name: string; date: string; status: string };
-            return <section className="sheet lead-trial-detail">
+            return <section className="record-section" id="experimental" tabIndex={-1}>
               <div className="section-heading"><h2>Aula experimental</h2></div>
               <dl className="details-list">
                 <div><dt>Turma</dt><dd>{admin ? <Link to={`/aulas/${trial.lesson}`}>{trial.class_name}</Link> : trial.class_name}</dd></div>
@@ -164,11 +178,10 @@ function RecordDetails({ spec, id }: { spec: ResourceSpec; id: string }) {
               </dl>
             </section>;
           })()}
-          {spec.endpoint === "leads/" && admin && (
-            <section className="sheet">
+          {isLead && admin && (
+            <section className="record-section" id="conversao" tabIndex={-1}>
               <div className="section-heading">
-                <h2>Próximo passo</h2>
-                <Badge value={row.status} />
+                <h2>Conversão em aluno</h2>
               </div>
               {row.student ? (
                 <div className="section-pad">
@@ -184,21 +197,15 @@ function RecordDetails({ spec, id }: { spec: ResourceSpec; id: string }) {
                   </Link>
                 </div>
               ) : (
-                <Empty
-                  title="Do lead ao cadastro do aluno"
-                  description="A conversão identifica um aluno existente ou cria seu cadastro. Não cria matrícula nem libera participação."
-                  action={
-                    <Button onClick={() => setConverting(true)}>
-                      <UserRoundPlus size={18} />
-                      Converter em aluno
-                    </Button>
-                  }
-                />
+                <div className="section-pad">
+                  <p>A conversão identifica um aluno existente ou cria seu cadastro. Matrícula e participação são etapas posteriores.</p>
+                  <Button onClick={() => setConverting(true)}><UserRoundPlus size={18} />Converter em aluno</Button>
+                </div>
               )}
             </section>
           )}
-          {spec.endpoint === "classes/" && (
-            <section className="sheet" aria-label="Encontros desta turma">
+          {isClass && (
+            <section className="record-section class-encounters" id="encontros" tabIndex={-1} aria-label="Encontros desta turma">
               <div className="section-heading">
                 <h2>Encontros desta turma</h2>
                 <Link className="text-link" to={`/aulas?class_group=${id}`}>
@@ -262,6 +269,7 @@ function RecordDetails({ spec, id }: { spec: ResourceSpec; id: string }) {
               </div>
             </section>
           )}
+          {isClass && registration}
           {spec.endpoint === "modalities/" && (
             <section className="operation-note">
               <p className="eyebrow">DA MODALIDADE AO ENCONTRO</p>
@@ -290,6 +298,8 @@ function RecordDetails({ spec, id }: { spec: ResourceSpec; id: string }) {
               </Link>}
             </section>
           )}
+          {isClass && admin && <div id="espera" className="record-section" tabIndex={-1}><WaitingList groupId={id} /></div>}
+          {hasContacts && <div id="preferencias" className="record-section" tabIndex={-1}><ContactPreferences kind={isPerson ? "person" : "lead"} id={id} /></div>}
         </div>
       </div>
       {editing && (
@@ -305,9 +315,7 @@ function RecordDetails({ spec, id }: { spec: ResourceSpec; id: string }) {
       {converting && (
         <LeadConversion lead={row} onClose={() => setConverting(false)} />
       )}
-      {spec.endpoint === "classes/" && admin && <WaitingList groupId={id} />}
-      {admin && (spec.endpoint === "people/" || spec.endpoint === "leads/") && <ContactPreferences kind={spec.endpoint === "people/" ? "person" : "lead"} id={id} />}
-    </>
+    </div>
   );
 }
 function LeadConversion({

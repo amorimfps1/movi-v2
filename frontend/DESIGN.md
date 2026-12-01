@@ -1,5 +1,15 @@
 # Direção MOVI+
 
+O [redesign operacional](REDESIGN.md) registra o plano por módulo, as composições adotadas e as evidências de verificação.
+
+## Filtros de consulta
+
+Os selects de listagens e do EcoWork usam rótulo integrado, valor em destaque e a mesma superfície da busca. O estado aplicado usa a tinta institucional. A altura compartilhada é de 52 px. A faixa de busca e filtros mantém uma linha quando há espaço e redistribui os controles em telas estreitas.
+
+A seleção usa o elemento HTML nativo. Em navegadores compatíveis, o menu aberto herda o tema e marca a opção selecionada. A interação por toque mantém o seletor da plataforma. [Seletores HTML personalizáveis](https://developer.chrome.com/blog/a-customizable-select)
+
+No Edge, foram verificadas 60 combinações de rota, largura e tema em Pessoas, Leads, Matrículas, Aulas, Financeiro e EcoWork. Conferidos foco, setas, Escape, limpeza de filtros, preservação do período financeiro e atualização em emulação de toque. [Menu desktop](../docs/screenshots/redesign/filtros-pessoas-desktop.jpg) · [Menu mobile escuro](../docs/screenshots/redesign/filtros-pessoas-mobile-escuro.jpg)
+
 ## Cadastro central e consultas — 05/11/2026
 
 Intenção: secretaria identifica a pessoa e verifica vínculos e dívidas anteriores antes de registrar outra operação. Domínio: cadastro, matrícula, contratação, parcela, vigência, vencimento e quitação. Assinatura preservada: cobertura do plano e saldo financeiro são informações distintas, com resumo de todo o histórico ao lado da ficha. Evitados novos indicadores decorativos, paleta adicional e controles customizados.

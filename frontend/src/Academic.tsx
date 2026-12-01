@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
@@ -25,6 +25,7 @@ import {
   Badge,
   Empty,
   Confirm,
+  TableRegion,
 } from "./ui";
 import { date, today, timestamp } from "./format";
 import { RecordDetail } from "./RecordDetail";
@@ -49,12 +50,21 @@ type RecordedAttendance = {
 export function AcademicList({ classes = false }: { classes?: boolean }) {
   const { user } = useAuth();
   const admin = isAdmin(user);
+  const [params] = useSearchParams();
+  const day = today();
+  const selectedDay = params.get("date");
+  const todayParams = new URLSearchParams(params);
+  todayParams.delete("page");
+  todayParams.set("date", day);
+  const allDays = new URLSearchParams(todayParams);
+  allDays.delete("date");
   return (
     <ResourceList
       key={classes ? "classes" : "lessons"}
-      eyebrow={admin ? "ROTINA DA SECRETARIA" : "SEU DIÁRIO"}
+      eyebrow={admin ? undefined : "SEU DIÁRIO"}
       spec={{
         ...(classes ? classSpec : lessonSpec),
+        description: classes ? classSpec.description : "Consulte os encontros por data e acesse a chamada de cada aula.",
         readOnly: !admin,
         ...(!admin
           ? {
@@ -65,13 +75,21 @@ export function AcademicList({ classes = false }: { classes?: boolean }) {
           : {}),
       }}
       beforeList={
-        !admin && (
+        <>
+        {!classes && (
+          <nav className="section-tabs" aria-label="Recortes da agenda">
+            <Link to={`/aulas?${todayParams}`} className={`section-tab${selectedDay === day ? " section-tab--active" : ""}`} aria-current={selectedDay === day ? "page" : undefined}>Aulas de hoje</Link>
+            <Link to={`/aulas?${allDays}`} className={`section-tab${!selectedDay ? " section-tab--active" : ""}`} aria-current={!selectedDay ? "page" : undefined}>Todas as datas</Link>
+          </nav>
+        )}
+        {!admin && (
           <Notice>
             Este diário contém somente turmas e aulas autorizadas para o seu
             vínculo profissional. Alterações de oferta e substituição cabem à
             equipe administrativa.
           </Notice>
-        )
+        )}
+        </>
       }
     />
   );
@@ -85,6 +103,8 @@ export function LessonDetail() {
   const { user } = useAuth();
   const admin = isAdmin(user);
   const query = useApi<RecordData>(`lessons/${id}/`);
+  const group = useApi<RecordData>(`classes/${query.data?.class_group}/`,
+    !!query.data?.class_group && !query.data.replacement_start && (admin || !query.data.assigned_instructor));
   const roster = useApi<Roster>(
     `lessons/${id}/roster/`,
     query.data?.status === "scheduled",
@@ -101,9 +121,15 @@ export function LessonDetail() {
   const [correction, setCorrection] = useState<{enrollment: number; present: boolean} | null>(null);
   const client = useQueryClient();
   if (query.isPending) return <Loading />;
-  if (query.error) return <ErrorNotice error={query.error} />;
+  if (query.error) return <>
+    <Link className="back-link" to="/aulas"><ChevronLeft size={16} />Aulas e chamada</Link>
+    <ErrorNotice error={query.error} />
+    <Button variant="secondary" onClick={() => void query.refetch()}>Tentar carregar aula novamente</Button>
+  </>;
   if (!query.data) return null;
   const lesson = query.data;
+  const start = lesson.replacement_start || group.data?.start_time;
+  const end = lesson.replacement_end || group.data?.end_time;
   const blocked = !!roster.data?.decisions.includes('DN-014');
   const complete =
     !!roster.data &&
@@ -123,7 +149,7 @@ export function LessonDetail() {
     await query.refetch();
   }
   return (
-    <>
+    <div className="lesson-workspace">
       <Link className="back-link" to="/aulas">
         <ChevronLeft size={16} />
         Aulas e chamada
@@ -131,7 +157,7 @@ export function LessonDetail() {
       <PageTitle
         eyebrow={`DIÁRIO · AULA #${id}`}
         title={String(lesson.class_name)}
-        description={`${date(lesson.date)} · ${String(lesson.instructor_name)}`}
+        status={<Badge value={lesson.status} />}
         actions={admin && <>
           {lesson.status !== "completed" && (
             <Button variant="secondary" onClick={() => setEditing(true)}>
@@ -151,7 +177,7 @@ export function LessonDetail() {
         { key: 'reason', label: 'Justificativa', type: 'textarea', required: true, wide: true },
       ]} onClose={() => setReplacing(false)} onSaved={(row) => setSuccess(`Reposição agendada como aula #${row.id}.`)} />}
       {!!lesson.replacement_for && <Notice>Reposição da <Link to={`/aulas/${lesson.replacement_for}`}>aula #{String(lesson.replacement_for)}</Link> · {String(lesson.replacement_start)}–{String(lesson.replacement_end)}. Motivo: {String(lesson.replacement_reason)}</Notice>}
-      <section className="lesson-heading">
+      <section className="lesson-heading" aria-label="Dados do encontro">
         <div>
           <CalendarDays size={22} />
           <span>
@@ -163,7 +189,7 @@ export function LessonDetail() {
           <small>Responsável</small>
           <strong>{String(lesson.instructor_name)}</strong>
         </div>
-        <Badge value={lesson.status} />
+        {!!start && <div><small>{lesson.replacement_start ? "Horário da reposição" : "Horário da turma"}</small><strong>{String(start).slice(0, 5)}{end ? `–${String(end).slice(0, 5)}` : ""}</strong></div>}
       </section>
       {lesson.status === "completed" && (
         <Notice tone="success">
@@ -176,15 +202,13 @@ export function LessonDetail() {
           DN-015.
         </Notice>
       )}
-      <Trials lessonId={id!} lessonStatus={String(lesson.status)} admin={admin} />
-      <section className="sheet roster-sheet">
+      <section className="roster-sheet" aria-labelledby="roster-title">
         <div className="section-heading">
           <div>
-            <p className="eyebrow">CADERNO DE CHAMADA</p>
-            <h2>
+            <h2 id="roster-title">
               {lesson.status === "completed"
                 ? "Frequência registrada"
-                : "Alunos elegíveis"}
+                : lesson.status === "scheduled" ? "Alunos elegíveis para a chamada" : "Chamada"}
             </h2>
           </div>
           <Button
@@ -210,7 +234,7 @@ export function LessonDetail() {
                   <Notice>{attendance.data.definition}</Notice>
                 </div>
                 {attendance.data.marks.length ? (
-                  <div className="table-scroll">
+                  <TableRegion label="Frequência registrada nesta aula">
                     <table>
                       <thead>
                         <tr>
@@ -240,7 +264,7 @@ export function LessonDetail() {
                         ))}
                       </tbody>
                     </table>
-                  </div>
+                  </TableRegion>
                 ) : (
                   <Empty
                     title="Sem marcações disponíveis"
@@ -256,16 +280,7 @@ export function LessonDetail() {
           )
         ) : lesson.status !== "scheduled" ? (
           <Empty
-            title={
-              lesson.status === "completed"
-                ? "Chamada concluída e preservada"
-                : "Aula cancelada"
-            }
-            description={
-              lesson.status === "completed"
-                ? "A consulta individual das marcações registradas ainda não está disponível. Indicadores históricos de frequência aguardam DN-018; correção e reabertura aguardam DN-014."
-                : "Não há chamada disponível para esta aula. Reabertura depende da política DN-015."
-            }
+            title="Chamada indisponível"
           />
         ) : roster.isPending ? (
           <Loading />
@@ -310,7 +325,7 @@ export function LessonDetail() {
                     if (canSubmit) setConfirming(true);
                   }}
                 >
-                  <div className="table-scroll">
+                  <TableRegion label="Alunos aptos a participar e marcação de frequência">
                     <table>
                       <thead>
                         <tr>
@@ -377,7 +392,7 @@ export function LessonDetail() {
                         ))}
                       </tbody>
                     </table>
-                  </div>
+                  </TableRegion>
                   <div className="roster-submit">
                     <p>
                       Uma marcação por matrícula.
@@ -422,6 +437,7 @@ export function LessonDetail() {
           )
         )}
       </section>
+      <Trials lessonId={id!} lessonStatus={String(lesson.status)} admin={admin} />
       {editing && (
         <RecordForm
           title="Editar aula e atribuição"
@@ -460,6 +476,6 @@ export function LessonDetail() {
           }}
         />
       )}
-    </>
+    </div>
   );
 }

@@ -3765,6 +3765,31 @@ paths:
               schema:
                 $ref: '#/components/schemas/Payment'
           description: ''
+  /api/payments/{id}/payout-basis/:
+    get:
+      operationId: payments_payout_basis_retrieve
+      parameters:
+      - in: query
+        name: agreement
+        schema:
+          type: integer
+          minimum: 1
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - payments
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutBasis'
+          description: ''
   /api/payments/{id}/refund/:
     post:
       operationId: payments_refund_create
@@ -5960,6 +5985,16 @@ components:
         reason:
           type: string
           maxLength: 2000
+    CoverageStatusEnum:
+      enum:
+      - linked
+      - review
+      - excluded
+      type: string
+      description: |-
+        * `linked` - linked
+        * `review` - review
+        * `excluded` - excluded
     CsrfToken:
       type: object
       properties:
@@ -8272,6 +8307,114 @@ components:
       - void_reason
       - voided_at
       - voided_by
+    PendingDecision:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        impact:
+          type: string
+      required:
+      - id
+      - impact
+      - title
+    PayoutBasis:
+      type: object
+      properties:
+        payment:
+          type: integer
+        charge:
+          type: integer
+        enrollment:
+          type: integer
+        coverage_status:
+          $ref: '#/components/schemas/CoverageStatusEnum'
+        reason:
+          type: string
+          nullable: true
+        message:
+          type: string
+          nullable: true
+        service_start:
+          type: string
+          format: date
+          nullable: true
+        service_end:
+          type: string
+          format: date
+          nullable: true
+        agreements:
+          type: array
+          items:
+            $ref: '#/components/schemas/PayoutBasisAgreement'
+        selected_agreement:
+          type: integer
+          nullable: true
+        months:
+          type: array
+          items:
+            $ref: '#/components/schemas/PayoutBasisMonth'
+      required:
+      - agreements
+      - charge
+      - coverage_status
+      - enrollment
+      - message
+      - months
+      - payment
+      - reason
+      - selected_agreement
+      - service_end
+      - service_start
+    PayoutBasisAgreement:
+      type: object
+      properties:
+        id:
+          type: integer
+        instructor_name:
+          type: string
+        effective_from:
+          type: string
+          format: date
+        effective_until:
+          type: string
+          format: date
+        allocation_method:
+          $ref: '#/components/schemas/AllocationMethodEnum'
+      required:
+      - allocation_method
+      - effective_from
+      - effective_until
+      - id
+      - instructor_name
+    PayoutBasisMonth:
+      type: object
+      properties:
+        month:
+          type: string
+          format: date
+        received:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+        refunded:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+        net:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+        paid_after_month:
+          type: boolean
+      required:
+      - month
+      - net
+      - paid_after_month
+      - received
+      - refunded
     PendingDecision:
       type: object
       properties:

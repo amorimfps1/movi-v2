@@ -1,5 +1,29 @@
 # Progresso e ponto de retomada — MOVI+
 
+## Execução do plano de 54 passos — 30/11–01/12/2026
+
+A ordem é validar o redesign em PostgreSQL (1–8), entregar o fechamento de repasses (9–23), implementar transferência acadêmica (24–33) e renovação EcoWork (34–42), adicionar relatórios por competência (43–49) e preparar o piloto operacional (50–54).
+
+| Passos | Situação | Evidência |
+| --- | --- | --- |
+| 1 — ambiente isolado | Concluído | PostgreSQL 16.15 em cluster novo, restrito ao loopback. Banco `movi_plan54` preenchido com dados sintéticos. |
+| 2 — migrações e histórico | Concluído | Cadeia completa aplicada. O teste de migração confirmou matrícula, cobrança, pagamento e chamada acadêmicos legados, além dos vínculos EcoWork. |
+| 3 — suíte backend | Concluído | 214 testes aprovados em PostgreSQL, incluindo a suíte de concorrência. A execução em quatro processos passou após o ajuste de `manage.py` no Windows. |
+| 4–5 — perfis e cancelamento programado | Concluídos | Edge com API real e PostgreSQL. Quatro perfis e combinação Secretaria/Comunicação conferidos. Cancelamento agendado, elegibilidade verificada antes, no dia e depois da data de efeito, e recebimento recusado na parcela selecionada. |
+| 6–8 — financeiro, vagas e regressões | Concluídos | Devolução parcial, invalidação e inclusão na lista de espera exercitadas no Edge. Três novos casos PostgreSQL confirmaram a consistência quando operações simultâneas disputam parcela futura, recebimento ou última vaga. Frontend com 49 testes aprovados e build concluído. |
+| 9–10 — acordos e base de repasse | Levantamento concluído | Acordos, rateio e fontes de dados conferidos. Mapeamento em [plano-implementacao-dn.md](plano-implementacao-dn.md#levantamento-de-repasse--01122026). |
+| 11 — vínculo com período de prestação | Implementado | A ficha de recebimento identifica a vigência pela parcela do cronograma e sinaliza casos de revisão. |
+| 12–14 — apropriação e devoluções | Implementados na prévia individual | Coordenação escolhe um acordo da modalidade com vigência para todo o período e consulta os valores mensais brutos, devolvidos e líquidos. |
+| 15–54 — atribuição, fechamento, demais entregas e piloto | Programados | Próximo passo é definir a divisão da base quando titular e substituto atuam no mesmo período. |
+
+Detalhes reproduzíveis, falhas de execução e cobertura dos cenários constam em [verification.md](verification.md).
+
+## Prévia da base de repasse — 01/12/2026
+
+Em **Financeiro → Recebimentos**, a Coordenação pode abrir uma mensalidade e consultar a seção **Base de repasse**. O vínculo usa a vigência, a chave da parcela, o valor e o vencimento do cronograma armazenado. A prévia aplica o critério do acordo à vigência inteira do contrato, mesmo quando o recebimento ocorreu depois de um mês de prestação. A soma das devoluções é distribuída proporcionalmente aos centavos do recebimento já atribuídos a cada mês.
+
+Recebimentos inválidos e valores fora da base são excluídos. Contratos sem vigência comprovável, parcelas divergentes, cancelamentos que afetam a vigência e devoluções inconsistentes ficam em revisão. A atribuição às aulas, os acordos que cobrem apenas parte do período e a aprovação ou reabertura pertencem ao fechamento mensal. A entrega usa as tabelas existentes.
+
 ## Cancelamento programado — 12/11/2026
 
 O cancelamento acadêmico aceita data de efeito futura, preservando elegibilidade, ocupação e situação regular até essa data. A Coordenação pode selecionar parcelas posteriores não pagas relativas a serviços não prestados; ficam bloqueadas para recebimento desde o agendamento e são canceladas na data escolhida. Suspensões não podem ultrapassar essa data. Testes direcionados e TypeScript passaram; validação integrada e concorrência em PostgreSQL permanecem pendentes. As notas históricas abaixo sobre cancelamento futuro descrevem o estado anterior a esta implementação.

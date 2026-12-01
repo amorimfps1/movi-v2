@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useId,
   useState,
@@ -9,7 +10,7 @@ import {
 import type {
   ReactNode,
   ReactElement,
-  ButtonHTMLAttributes,
+  ComponentPropsWithRef,
   InputHTMLAttributes,
 } from "react";
 import {
@@ -19,6 +20,7 @@ import {
   LoaderCircle,
   X,
   ArrowRight,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -28,7 +30,7 @@ export function Button({
   variant = "primary",
   className = "",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
+}: ComponentPropsWithRef<"button"> & {
   variant?: "primary" | "secondary" | "ghost" | "danger";
 }) {
   return (
@@ -61,9 +63,9 @@ export function Notice({
       role={tone === "error" ? "alert" : "status"}
     >
       {tone === "success" ? (
-        <CheckCircle2 size={19} />
+        <CheckCircle2 size={19} aria-hidden="true" />
       ) : (
-        <AlertCircle size={19} />
+        <AlertCircle size={19} aria-hidden="true" />
       )}
       <div>{children}</div>
     </div>
@@ -107,7 +109,7 @@ export function Empty({
 export function Loading() {
   return (
     <div className="loading" role="status">
-      <LoaderCircle size={22} className="spin" />
+      <LoaderCircle size={22} className="spin" aria-hidden="true" />
       Carregando registros…
     </div>
   );
@@ -117,21 +119,50 @@ export function PageTitle({
   title,
   description,
   actions,
+  status,
 }: {
   eyebrow?: string;
   title: string;
   description?: string;
   actions?: ReactNode;
+  status?: ReactNode;
 }) {
   return (
     <header className="page-heading">
       <div>
         {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-        <h1>{title}</h1>
+        <div className="page-title-line">
+          <h1>{title}</h1>
+          {status}
+        </div>
         {description && <p className="page-description">{description}</p>}
       </div>
       {actions && <div className="page-actions">{actions}</div>}
     </header>
+  );
+}
+export function SectionIndex({
+  sections,
+  label = "Seções desta página",
+}: {
+  sections: readonly (readonly [string, string])[];
+  label?: string;
+}) {
+  return (
+    <nav className="section-index" aria-label={label}>
+      <ul>
+        {sections.map(([id, title]) => (
+          <li key={id}><a href={`#${id}`}>{title}</a></li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+export function TableRegion({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="table-scroll" role="region" aria-label={label} tabIndex={0}>
+      {children}
+    </div>
   );
 }
 export function Field({
@@ -171,6 +202,25 @@ export function Field({
 }
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} />;
+}
+export function FilterSelect({
+  label,
+  id,
+  value,
+  ...props
+}: Omit<ComponentPropsWithRef<"select">, "value" | "multiple" | "size" | "className"> & {
+  label: string;
+  value: string;
+}) {
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
+  return (
+    <div className="filter-select" data-filter-active={value !== ""}>
+      <label htmlFor={fieldId}>{label}</label>
+      <select className="filter-select__control" id={fieldId} value={value} {...props} />
+      <ChevronDown className="filter-select__chevron" size={16} aria-hidden="true" />
+    </div>
+  );
 }
 export function SearchableSelect({
   value, options, onChange, required, disabled, id, ...inputProps
@@ -272,9 +322,20 @@ export function Modal({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => {
-    if (open && !dialog.current?.open) dialog.current?.showModal();
-    if (!open && dialog.current?.open) dialog.current.close();
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!open || !element) return;
+    const trigger = document.activeElement;
+    element.showModal();
+    return () => {
+      if (element.open) element.close();
+      queueMicrotask(() => {
+        if (trigger instanceof HTMLElement && trigger.isConnected &&
+            (document.activeElement === document.body || element.contains(document.activeElement))) {
+          trigger.focus({ preventScroll: true });
+        }
+      });
+    };
   }, [open]);
   return (
     <dialog
@@ -387,12 +448,11 @@ export function Pagination({
 }
 export function Journey({ step = 1 }: { step?: number }) {
   return (
-    <ol className="journey" aria-label="Etapas do vínculo do aluno">
+    <ol className="journey" aria-label="Etapas do vínculo do aluno" role="list">
       {["Lead", "Aluno", "Matrícula", "Participação"].map((title, index) => (
-        <li className={index <= step ? "journey__reached" : ""} key={title}>
-          <span>{String(index + 1).padStart(2, "0")}</span>
+        <li className={index <= step ? "journey__reached" : ""} key={title} aria-current={index === step ? "step" : undefined}>
           {title}
-          {index < 3 && <ArrowRight size={16} />}
+          {index < 3 && <ArrowRight size={16} aria-hidden="true" />}
         </li>
       ))}
     </ol>

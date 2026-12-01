@@ -88,10 +88,11 @@ class ContractTests(TestCase):
     def test_scheduled_cancellation_rejects_installment_due_before_effect(self):
         enrollment = self.enroll(self.today)
         charge = enrollment.charges.filter(category='tuition').order_by('due_date').first()
+        effective = charge.due_date + timedelta(days=1)
         coordinator = User.objects.create_user(email='coord-date@example.test', password='password', access_status='approved', roles=['coordinator'])
         self.client.force_authenticate(coordinator)
         response = self.client.post(f'/api/enrollments/{enrollment.pk}/cancel/', {
-            'reason': 'Revisão', 'effective_on': (self.today + timedelta(days=10)).isoformat(),
+            'reason': 'Revisão', 'effective_on': effective.isoformat(),
             'charge_ids': [charge.pk], 'service_unprovided_confirmed': True,
         }, format='json')
         self.assertEqual(response.status_code, 400)

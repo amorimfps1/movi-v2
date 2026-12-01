@@ -1,6 +1,7 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
+from uuid import uuid4
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -370,14 +371,14 @@ class FinancialConcurrencyTests(TransactionTestCase):
         student = Person.objects.create(name='Concorrência sintética')
         modality = Modality.objects.create(name='Atividade',default_price='100.00')
         instructor = Instructor.objects.create(name='Equipe')
-        group = ClassGroup.objects.create(name='Oferta',modality=modality,instructor=instructor,
+        self.group = ClassGroup.objects.create(name='Oferta',modality=modality,instructor=instructor,
             weekdays=[0],start_time='09:00',end_time='10:00',room='Sala',capacity=10)
         self.today = timezone.localdate()
-        self.enrollment = Enrollment.objects.create(student=student,class_group=group,start_date=self.today,plan='monthly',amount='100.00')
+        self.enrollment = Enrollment.objects.create(student=student,class_group=self.group,start_date=self.today,plan='monthly',amount='100.00')
 
-    def concurrent_posts(self,path,payload):
+    def concurrent_posts(self, *requests):
         barrier = Barrier(2)
-        def worker(user_id):
+        def worker(user_id, path, payload):
             close_old_connections()
             try:
                 client = APIClient()
@@ -387,18 +388,74 @@ class FinancialConcurrencyTests(TransactionTestCase):
             finally:
                 connections.close_all()
         with ThreadPoolExecutor(max_workers=2) as pool:
-            futures = [pool.submit(worker,user.pk) for user in self.users]
-            return sorted(future.result(timeout=20) for future in futures)
+            futures = [pool.submit(worker, user.pk, *request) for user, request in zip(self.users, requests, strict=True)]
+            return [future.result(timeout=20) for future in futures]
 
     def test_simultaneous_receipts_record_once(self):
         charge = Charge.objects.create(enrollment=self.enrollment,category='tuition',competence=self.today.replace(day=1),due_date=self.today,amount='100.00')
-        statuses = self.concurrent_posts(f'/api/charges/{charge.pk}/receive/',
-            {'amount':'100.00','paid_on':str(self.today),'method':'pix'})
-        self.assertEqual(statuses,[201,409])
+        request = (f'/api/charges/{charge.pk}/receive/', {'amount':'100.00','paid_on':str(self.today),'method':'pix'})
+        self.assertCountEqual(self.concurrent_posts(request, request), [201, 409])
         self.assertEqual(Payment.objects.count(),1)
 
     def test_simultaneous_proposed_competence_is_not_duplicated(self):
-        statuses = self.concurrent_posts('/api/charges/',{'enrollment':self.enrollment.pk,'category':'tuition',
+        request = ('/api/charges/', {'enrollment':self.enrollment.pk,'category':'tuition',
             'competence':str(self.today.replace(day=1)),'due_date':str(self.today),'amount':'100.00'})
-        self.assertEqual(statuses,[201,400])
+        self.assertCountEqual(self.concurrent_posts(request, request), [201, 400])
         self.assertEqual(Charge.objects.count(),1)
+
+    def test_scheduled_cancellation_cannot_cancel_a_concurrently_paid_charge(self):
+        User.objects.filter(pk=self.users[0].pk).update(roles=['coordinator'])
+        effective = self.today + timedelta(days=1)
+        due = effective + timedelta(days=1)
+        charge = Charge.objects.create(enrollment=self.enrollment, category='tuition',
+            competence=due.replace(day=1), due_date=due, amount='100.00')
+        statuses = self.concurrent_posts(
+            (f'/api/enrollments/{self.enrollment.pk}/cancel/', {
+                'reason': 'Serviço futuro não prestado', 'effective_on': str(effective),
+                'charge_ids': [charge.pk], 'service_unprovided_confirmed': True,
+            }),
+            (f'/api/charges/{charge.pk}/receive/', {'amount': '100.00', 'paid_on': str(self.today), 'method': 'pix'}),
+        )
+        self.assertIn(statuses, ([200, 400], [400, 201]))
+        charge.refresh_from_db()
+        self.enrollment.refresh_from_db()
+        self.assertEqual(charge.cancelled_on, effective if statuses[0] == 200 else None)
+        self.assertEqual(self.enrollment.cancelled_on, charge.cancelled_on)
+        self.assertEqual(charge.payments.count(), int(statuses[1] == 201))
+
+    def test_refund_and_void_cannot_both_succeed_for_the_same_payment(self):
+        User.objects.filter(pk__in=[user.pk for user in self.users]).update(roles=['coordinator'])
+        charge = Charge.objects.create(enrollment=self.enrollment, category='tuition',
+            competence=self.today.replace(day=1), due_date=self.today, amount='100.00')
+        payment = Payment.objects.create(charge=charge, actor=self.users[0], amount='100.00',
+            paid_on=self.today, method='pix')
+        statuses = self.concurrent_posts(
+            (f'/api/payments/{payment.pk}/refund/', {
+                'amount': '50.00', 'refunded_on': str(self.today), 'method': 'pix',
+                'reason': 'Devolução parcial', 'request_key': str(uuid4()),
+            }),
+            (f'/api/payments/{payment.pk}/void/', {'reason': 'Recebimento registrado incorretamente'}),
+        )
+        self.assertIn(statuses, ([201, 400], [400, 200]))
+        payment.refresh_from_db()
+        self.assertEqual(payment.refunds.count(), int(statuses[0] == 201))
+        self.assertEqual(payment.voided_at is not None, statuses[1] == 200)
+
+    def test_concurrent_enrollments_cannot_overfill_last_seat(self):
+        self.group.capacity = 1
+        self.group.save(update_fields=['capacity'])
+        self.group.modality.price_category = 1
+        self.group.modality.enrollment_fee_kind = 'standard'
+        self.group.modality.save(update_fields=['price_category', 'enrollment_fee_kind'])
+        start = date(2026, 6, 1)
+        self.enrollment.administrative_status = 'cancelled'
+        self.enrollment.cancelled_on = start
+        self.enrollment.save(update_fields=['administrative_status', 'cancelled_on'])
+        candidates = [Person.objects.create(name=f'Pessoa candidata {index}') for index in range(2)]
+        payload = {'class_group': self.group.pk, 'start_date': str(start), 'plan': 'quarterly',
+            'payment_method': 'card', 'installments': 3, 'associated': False}
+        statuses = self.concurrent_posts(*[('/api/enrollments/', {**payload, 'student': person.pk}) for person in candidates])
+        self.assertCountEqual(statuses, [201, 400])
+        enrolled = Enrollment.objects.get(class_group=self.group, administrative_status='regular')
+        self.assertEqual(enrolled.student_id, candidates[statuses.index(201)].pk)
+        self.assertEqual(Charge.objects.filter(enrollment__class_group=self.group).count(), 4)

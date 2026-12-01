@@ -60,6 +60,20 @@ Base: `docs/MOVIV2_Decisoes_de_Negocio_DN001_DN022.md` (consolidação de 11/11/
 - Calcular evasão com fórmula e período explícitos; separar encerramentos antecipados de conclusões normais.
 - Separar conversão para pessoa de conversão para matrícula; ocupação usa matrículas regulares ativas/capacidade e apresenta experimentais/lista de espera em indicadores distintos.
 
+#### Levantamento de repasse — 01/12/2026
+
+Os passos 9 e 10 do plano de 54 passos conferiram o cadastro de acordos e mapearam as fontes para o cálculo mensal. Os passos 11 a 14 entregaram a prévia individual na ficha de recebimento. O passo 15 trata da divisão entre instrutores.
+
+| Dado | Fonte atual | Uso no fechamento |
+| --- | --- | --- |
+| Acordo | `InstructorPayoutAgreement` guarda instrutor, modalidade, vigência, percentual e critério. O cadastro recusa sobreposição entre acordos válidos. | Identificar o acordo do instrutor na data da prestação e guardar os parâmetros usados em cada fechamento. |
+| Receita elegível | `Payment` mantém os recebimentos e as invalidações. A categoria está em `Charge`. | Partir dos recebimentos válidos de mensalidades acadêmicas. Taxas e receitas extras ficam fora da base por padrão. Usar o valor efetivamente recebido, que já reflete bolsas e descontos aplicados à cobrança. |
+| Ajustes | `PaymentRefund` referencia o recebimento original e guarda valor e data da devolução. | Rastrear o ajuste até o recebimento e seus períodos de prestação. O caixa usa a data da devolução. Valores já aprovados exigem revisão pelo fluxo de reabertura. |
+| Período | A matrícula contratual guarda início, fim e cronograma. Em `contracts.py`, a competência gravada na parcela é o mês do vencimento. `allocate_received` distribui centavos por dias ou por meses de contrato. | Apurar cobertura pela vigência contratual explícita e usar o critério do acordo. Sinalizar recebimentos legados sem cobertura comprovável. Recebimento posterior à prestação entra no mês do serviço. |
+| Aula e instrutor | `Lesson.assigned_instructor` identifica a atribuição explícita. A aula regular pode usar o titular atual da turma. A chamada registra o usuário que operou o diário. | Preservar quem prestou a aula para o fechamento. Aula histórica sem atribuição explícita exige evidência do titular da época. O operador do diário pode ser outra pessoa. |
+
+Antes de aprovar fechamentos, falta definir o critério de divisão do valor quando titular e substituto atuam no mesmo período, bem como o tratamento de recebimentos parcialmente atribuíveis a serviços futuros após um cancelamento. A prévia deve expor pendências de vigência, acordo e atribuição para conferência da Coordenação.
+
 ### 6. Dados, histórico e operação — DN-020 a DN-022
 
 - Aplicar acesso mínimo por função; preparar suporte a dados sensíveis com autorização e auditoria de leitura. Não criar campos médicos sem finalidade e aprovação definidas.

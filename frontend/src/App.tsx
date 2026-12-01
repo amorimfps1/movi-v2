@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Routes,
   Route,
@@ -123,14 +123,19 @@ const groups: { label: string; items: NavItem[] }[] = [
 ];
 function groupForPath(pathname: string) {
   if (/^\/(cobrancas|recebimentos)(\/|$)/.test(pathname)) return "FINANCEIRO";
+  if (/^\/(condominios|associacoes|residencias)(\/|$)/.test(pathname)) return "ECOWORK";
   return groups.find((group) => group.items.some((item) =>
     item.path === "/" ? pathname === "/" : pathname === item.path || pathname.startsWith(`${item.path}/`),
   ))?.label;
 }
 function Shell() {
   const { user, loading, logout } = useAuth();
-  const { pathname } = useLocation();
+  const { pathname, key } = useLocation();
   const [navOpen, setNavOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
+  const area = groupForPath(pathname);
+  const currentArea = area === "ECOWORK" ? "EcoWork" : area ? area[0] + area.slice(1).toLocaleLowerCase("pt-BR") : "";
   const [openGroups, setOpenGroups] = useState<string[]>(() => {
     const active = groupForPath(pathname);
     return active ? [active] : [];
@@ -142,9 +147,28 @@ function Shell() {
     user?.access_status === "approved" && !!user.roles.length,
   );
   useEffect(() => {
-    const active = groupForPath(pathname);
-    if (active) setOpenGroups((open) => open.includes(active) ? open : [...open, active]);
-  }, [pathname]);
+    if (area) setOpenGroups((open) => open.includes(area) ? open : [...open, area]);
+  }, [area, pathname]);
+  useEffect(() => setNavOpen(false), [key]);
+  useEffect(() => {
+    if (!navOpen) return;
+    (sidebar.current?.querySelector<HTMLElement>(".nav-link--active") ??
+      sidebar.current?.querySelector<HTMLElement>(".nav-group__toggle"))?.focus();
+    const desktop = window.matchMedia("(min-width: 901px)");
+    const onResize = () => { if (desktop.matches) setNavOpen(false); };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      setNavOpen(false);
+      menuButton.current?.focus();
+    };
+    desktop.addEventListener("change", onResize);
+    window.addEventListener("keydown", onEscape);
+    return () => {
+      desktop.removeEventListener("change", onResize);
+      window.removeEventListener("keydown", onEscape);
+    };
+  }, [navOpen]);
   if (loading) return <Loading />;
   if (!user) return <Navigate to="/login" replace />;
   if (user.access_status !== "approved" || !user.roles.length)
@@ -167,7 +191,7 @@ function Shell() {
   const admin = isAdmin(user);
   const instructor = user.roles.includes("instructor");
   return (
-    <div className="app-shell">
+    <div className={`app-shell${navOpen ? " app-shell--nav-open" : ""}`}>
       <a href="#main-content" className="skip-link">
         Ir para o conteúdo
       </a>
@@ -175,12 +199,15 @@ function Shell() {
         <Link to="/" className="wordmark">
           movi<span>+</span>
         </Link>
+        <span className="mobile-area">{currentArea}</span>
         <div className="mobile-bar-actions">
           <ThemeToggle compact />
           <Button
+            ref={menuButton}
             variant="ghost"
             aria-label={navOpen ? "Fechar navegação" : "Abrir navegação"}
             aria-expanded={navOpen}
+            aria-controls="workspace-sidebar"
             onClick={() => setNavOpen(!navOpen)}
           >
             {navOpen ? <X /> : <Menu />}
@@ -190,15 +217,18 @@ function Shell() {
       {navOpen && (
         <button
           className="nav-overlay"
-          aria-label="Fechar navegação"
-          onClick={() => setNavOpen(false)}
+          aria-hidden="true"
+          tabIndex={-1}
+          onClick={() => {
+            setNavOpen(false);
+            menuButton.current?.focus();
+          }}
         />
       )}
-      <aside className={`sidebar ${navOpen ? "sidebar--open" : ""}`}>
+      <aside ref={sidebar} id="workspace-sidebar" className={`sidebar ${navOpen ? "sidebar--open" : ""}`}>
         <Link to="/" className="wordmark" onClick={() => setNavOpen(false)}>
           movi<span>+</span>
         </Link>
-        <span className="workspace-label">ALUNOS · MATRÍCULAS · LEADS</span>
         <nav aria-label="Navegação principal">
           {groups.map((group, index) => {
             const visible = group.items
@@ -217,7 +247,7 @@ function Shell() {
                 <div className="nav-group" key={group.label}>
                   <button
                     type="button"
-                    className="nav-group__toggle"
+                    className={`nav-group__toggle${area === group.label ? " nav-group__toggle--current" : ""}`}
                     aria-expanded={openGroups.includes(group.label)}
                     aria-controls={`nav-group-${index}`}
                     onClick={() => setOpenGroups((open) => open.includes(group.label)
@@ -234,10 +264,17 @@ function Shell() {
                       end={item.path === "/"}
                       to={item.path}
                       key={item.path}
-                      onClick={() => setNavOpen(false)}
-                      className={({ isActive }) =>
-                        isActive ? "nav-link nav-link--active" : "nav-link"
-                      }
+                      onClick={() => {
+                        if (navOpen && pathname === item.path) {
+                          requestAnimationFrame(() => document.getElementById("main-content")?.focus());
+                        }
+                        setNavOpen(false);
+                      }}
+                      aria-current={item.path === "/financeiro" && area === "FINANCEIRO" &&
+                        /^\/(cobrancas|recebimentos)(\/|$)/.test(pathname) ? "location" : undefined}
+                      className={({ isActive }) => isActive || (
+                        item.path === "/financeiro" && /^\/(cobrancas|recebimentos)(\/|$)/.test(pathname)
+                      ) ? "nav-link nav-link--active" : "nav-link"}
                     >
                       {item.label}
                     </NavLink>
@@ -284,7 +321,8 @@ function Shell() {
           </div>
         </div>
       </aside>
-      <main id="main-content" className="main-content" tabIndex={-1}>
+      <main id="main-content" className="main-content" tabIndex={-1} inert={navOpen}>
+        <div className="workspace-context" aria-hidden="true">{currentArea || "MOVI+"}</div>
         <ErrorNotice error={error} />
         {policies.data?.demo && (
           <div className="demo-banner" role="status">

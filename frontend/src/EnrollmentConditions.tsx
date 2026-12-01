@@ -25,7 +25,7 @@ export function EnrollmentConditions({
   );
 
   return (
-    <section className="sheet" aria-label="Histórico das condições comerciais">
+    <section className="enrollment-conditions" aria-label="Histórico das condições comerciais">
       <div className="section-heading">
         <h2>Histórico das condições comerciais</h2>
       </div>
@@ -56,8 +56,9 @@ export function EnrollmentConditions({
           description="Esta matrícula ainda não possui registros de condições comerciais no histórico."
         />
       ) : (
-        history.data.map((condition) => (
-          <article key={condition.id} aria-label={`Condição #${condition.id}`}>
+        <ol className="history-timeline" role="list">{history.data.map((condition) => (
+          <li key={condition.id}>
+          <article aria-label={`Condição #${condition.id}`}>
             <div className="section-heading">
               <h3>A partir de {date(condition.effective_on)}</h3>
               <span className="count-label">#{condition.id}</span>
@@ -91,7 +92,8 @@ export function EnrollmentConditions({
               </div>
             </dl>
           </article>
-        ))
+          </li>
+        ))}</ol>
       )}
     </section>
   );

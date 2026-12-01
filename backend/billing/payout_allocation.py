@@ -41,7 +41,21 @@ def allocate_received(amount, start, end, method):
             if day == finish:
                 break
             day += timedelta(days=1)
-    cents = int(amount * 100)
+    return _allocate_cents(int(amount * 100), weights)
+
+
+def allocate_refunded(amount, received_by_month):
+    """Repartir a devolução sobre os centavos atribuídos ao recebimento original."""
+    total_received = sum(received_by_month.values(), Decimal('0.00'))
+    if amount < 0 or amount > total_received:
+        raise ValueError('A devolução supera o valor distribuído do recebimento.')
+    if not amount:
+        return dict.fromkeys(received_by_month, Decimal('0.00'))
+    weights = {month: Fraction(received) / Fraction(total_received) for month, received in received_by_month.items()}
+    return _allocate_cents(int(amount * 100), weights)
+
+
+def _allocate_cents(cents, weights):
     raw = {month: weight * cents for month, weight in weights.items()}
     allocated = {month: value.numerator // value.denominator for month, value in raw.items()}
     remainder = cents - sum(allocated.values())
